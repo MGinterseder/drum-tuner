@@ -1,6 +1,7 @@
 // Drum tuner UI: drum presets, the drum drawing, microphone capture and tuning advice.
 // Analysis lives in dsp.js. Everything is stored in localStorage under STORE.
 import * as D from './dsp.js';
+import { KIT } from './kit.js';
 
 const STORE = 'drumtuner.v1';
 const NS = 'http://www.w3.org/2000/svg';
@@ -31,13 +32,42 @@ const EXAMPLES = [
 ].map(d => ({ id: uid(), ...d }));
 
 // ---------------------------------------------------------------- state
-let S = load();
+let S = applyKit(load());
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(STORE));
     if (s && Array.isArray(s.drums)) return { settings: {}, sessions: {}, ...s, settings: { tolCents: 6, sensitivity: 1, autoAdvance: true, ...(s.settings || {}) } };
   } catch (e) { /* fall through to a fresh state */ }
-  return { drums: EXAMPLES, selectedId: EXAMPLES[0].id, settings: { tolCents: 6, sensitivity: 1, autoAdvance: true }, sessions: {} };
+  const drums = KIT && KIT.drums.length ? [] : EXAMPLES;
+  return { drums, selectedId: drums.length ? drums[0].id : null, settings: { tolCents: 6, sensitivity: 1, autoAdvance: true }, sessions: {} };
+}
+// The built-in kit (kit.js, DEC-0013) is applied once per kit version: its drums replace the
+// stored drums of the same id (name, size, lugs, note, reso), learned ratios and air terms are
+// the union of both, drums not in the kit are kept. Readings in progress are never touched.
+function applyKit(s) {
+  if (!KIT || !KIT.drums.length || s.kitVersion === KIT.version) return s;
+  const merge = (a = [], b = []) => {
+    const seen = new Set(), out = [];
+    for (const e of [...a, ...b]) { const k = JSON.stringify(e); if (!seen.has(k)) { seen.add(k); out.push(e); } }
+    return out.sort((x, y) => (x.t || 0) - (y.t || 0));
+  };
+  for (const k of KIT.drums) {
+    // Same id, else same name (a browser that started from the example drums has other ids).
+    const kd = JSON.parse(JSON.stringify(k));
+    const ex = s.drums.find(d => d.id === kd.id) || s.drums.find(d => d.name === kd.name && !KIT.drums.some(q => q.id === d.id));
+    if (!ex) { s.drums.push({ resoInterval: 0, ratios: { batter: [], reso: [] }, ...kd }); continue; }
+    if (ex.id !== kd.id) {  // keep its readings under the kit's id
+      if (s.sessions[ex.id]) { s.sessions[kd.id] = s.sessions[ex.id]; delete s.sessions[ex.id]; }
+      if (s.selectedId === ex.id) s.selectedId = kd.id;
+    }
+    const ratios = { batter: merge(ex.ratios?.batter, kd.ratios?.batter), reso: merge(ex.ratios?.reso, kd.ratios?.reso) };
+    Object.assign(ex, kd, { ratios, coupling: merge(ex.coupling, kd.coupling) });
+  }
+  if (!s.drums.some(d => d.id === s.selectedId)) s.selectedId = s.drums[0].id;
+  Object.assign(s.settings, KIT.settings);
+  s.kitVersion = KIT.version;
+  localStorage.setItem(STORE, JSON.stringify(s));
+  return s;
 }
 const save = () => localStorage.setItem(STORE, JSON.stringify(S));
 
