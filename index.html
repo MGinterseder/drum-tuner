@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#7A3B12">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Drum Tuner">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>Drum Tuner</title>
+<!--
+  Drum tuner. Static page, no server side: audio is analysed in this browser (dsp.js),
+  drums and readings are kept in this browser's localStorage only.
+  Needs a secure context for the microphone: http://localhost on the laptop, https on the phone.
+-->
+<style>
+:root {
+  --bg:#f6f5f0; --card:#ffffff; --ink:#171717; --muted:#5f5f5f; --line:#e2e1d8;
+  --accent:#7A3B12; --accent-ink:#ffffff;
+  --ok:#0E6B54; --flat:#2A78D6; --sharp:#D0571B; --none:#b9b8b0; --head:#fbfaf4; --hoop:#8c8c86;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg:#121412; --card:#1c1f1d; --ink:#ecebe6; --muted:#a3a39c; --line:#30342f;
+    --accent:#E0915A; --accent-ink:#1a0e05;
+    --ok:#43B596; --flat:#6FA8EC; --sharp:#F08A55; --none:#5b5e59; --head:#232624; --hoop:#7b7e78;
+  }
+}
+* { box-sizing:border-box; }
+html, body { margin:0; background:var(--bg); color:var(--ink);
+  font:16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width:560px; margin:0 auto; padding:max(12px, env(safe-area-inset-top)) 14px 40px; }
+header { display:flex; align-items:center; gap:8px; margin:4px 0 12px; }
+header h1 { font-size:20px; margin:0; flex:1; }
+h2 { font-size:13px; margin:0 0 8px; color:var(--muted); font-weight:600; text-transform:uppercase; letter-spacing:.04em; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; margin:0 0 12px; }
+button, select, input { font:inherit; color:var(--ink); }
+button { min-height:40px; padding:6px 12px; border-radius:8px; border:1px solid var(--line); background:var(--card); cursor:pointer; }
+button.primary { background:var(--accent); color:var(--accent-ink); border-color:var(--accent); }
+button:disabled { opacity:.5; cursor:default; }
+select, input[type=text], input[type=number] { min-height:40px; padding:6px 10px; border:1px solid var(--line); border-radius:8px; background:var(--bg); width:100%; }
+.row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.grow { flex:1; min-width:0; }
+.seg { display:inline-flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+.seg button { border:0; border-radius:0; min-width:92px; }
+.seg button.on { background:var(--accent); color:var(--accent-ink); }
+.muted { color:var(--muted); font-size:13px; }
+.target { display:flex; align-items:center; gap:6px; }
+.target .note { font-size:26px; font-weight:650; min-width:64px; text-align:center; font-variant-numeric:tabular-nums; }
+.target button { min-width:40px; font-size:20px; padding:0; }
+#drum { display:block; width:100%; max-width:420px; margin:0 auto; touch-action:manipulation; user-select:none; }
+#drum .lug { cursor:pointer; }
+#drum .lug circle.dot { stroke:var(--card); stroke-width:2; }
+#drum .lug text { pointer-events:none; font-variant-numeric:tabular-nums; }
+#drum .lug.stale { opacity:.45; }
+#drum .sel { fill:none; stroke:var(--ink); stroke-width:3; }
+#drum .sugg { fill:none; stroke:var(--ink); stroke-width:2; stroke-dasharray:4 4; }
+#drum .listening { animation:pulse 1s ease-in-out infinite; }
+@keyframes pulse { 50% { stroke-opacity:.2; } }
+.status { display:flex; align-items:center; gap:10px; min-height:28px; margin-top:6px; }
+.meter { width:90px; height:8px; border-radius:4px; background:var(--line); overflow:hidden; flex:none; }
+.meter div { height:100%; width:0; background:var(--ok); transition:width .05s; }
+.meter.hot div { background:var(--sharp); }
+.tiles { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:8px; margin-bottom:8px; }
+.tile .k { font-size:12px; color:var(--muted); }
+.tile .v { font-size:20px; font-weight:650; font-variant-numeric:tabular-nums; }
+.advice { margin:0; }
+table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; font-size:14px; }
+th, td { text-align:right; padding:5px 4px; border-bottom:1px solid var(--line); }
+th:first-child, td:first-child, th:last-child, td:last-child { text-align:left; }
+tr.clickable { cursor:pointer; }
+.flat { color:var(--flat); } .sharp { color:var(--sharp); } .ok { color:var(--ok); }
+.err { color:var(--sharp); }
+dialog { border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--ink); width:min(520px, 94vw); padding:16px; }
+dialog::backdrop { background:rgba(0,0,0,.35); }
+dialog label { display:block; font-size:13px; color:var(--muted); margin:10px 0 4px; }
+.form2 { display:grid; grid-template-columns:1fr 1fr; gap:0 10px; }
+.drumlist { list-style:none; padding:0; margin:0 0 10px; }
+.drumlist li { display:flex; align-items:center; gap:8px; padding:8px 0; border-bottom:1px solid var(--line); }
+.drumlist li span { flex:1; }
+details summary { cursor:pointer; color:var(--muted); font-size:14px; }
+/* Layout: one column on the phone (spectrum panel right under the drum), panel at the
+   right on wide screens. */
+.layout { display:flex; flex-direction:column; }
+.col { display:contents; }
+#cardTarget { order:1; } #cardDrum { order:2; } #panel { order:3; } .col > .card { order:4; }
+@media (min-width:1000px) {
+  main { max-width:1080px; }
+  .layout { display:grid; grid-template-columns:560px minmax(0,1fr); gap:0 14px; align-items:start; }
+  .col { display:block; }
+  #panel { position:sticky; top:12px; }
+}
+.spec { display:block; width:100%; height:auto; }
+.spec text { font-size:11px; fill:var(--muted); font-variant-numeric:tabular-nums; }
+.spec .grid { stroke:var(--line); stroke-width:1; }
+.spec .band { fill:var(--accent); fill-opacity:.07; }
+.spec .curve { fill:none; stroke:var(--ink); stroke-width:1.5; stroke-linejoin:round; }
+.spec .curve.live { stroke:var(--muted); }
+.spec .area { fill:var(--ink); fill-opacity:.06; stroke:none; }
+.spec .tline { stroke:var(--accent); stroke-width:1.5; stroke-dasharray:5 4; }
+.spec .rline { stroke:var(--muted); stroke-width:1; stroke-dasharray:2 3; }
+.spec .pk { fill:var(--card); stroke:var(--muted); stroke-width:1.5; }
+.spec .ch { stroke:var(--card); stroke-width:2; }
+.spec .chl { font-size:12px; font-weight:650; fill:var(--ink); }
+#pState { min-height:22px; }
+#pState.live::before { content:""; display:inline-block; width:9px; height:9px; border-radius:50%;
+  background:var(--sharp); margin-right:6px; animation:pulse 1s ease-in-out infinite; }
+.peaks { font-size:13px; margin-top:6px; }
+.peaks td, .peaks th { padding:3px 4px; }
+.peaks tr.chosen td { font-weight:650; }
+#tip { position:fixed; z-index:10; pointer-events:none; width:300px; padding:8px 10px; border-radius:10px;
+  background:var(--card); border:1px solid var(--line); box-shadow:0 6px 20px rgba(0,0,0,.25); font-size:13px; }
+#tip[hidden] { display:none; }
+.verdict { font-size:18px; font-weight:650; margin-bottom:4px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Drum Tuner</h1>
+    <button id="btnManage" title="Drums and settings">Drums &amp; settings</button>
+  </header>
+
+  <div class="layout">
+  <div class="col">
+  <section class="card" id="cardTarget">
+    <div class="row">
+      <select id="drumSel" class="grow" aria-label="Drum"></select>
+    </div>
+    <div class="row" style="margin-top:10px; justify-content:space-between">
+      <div class="target" aria-label="Target pitch">
+        <button id="tDown" aria-label="Target one semitone lower">&minus;</button>
+        <div><div class="note" id="tNote">-</div></div>
+        <button id="tUp" aria-label="Target one semitone higher">+</button>
+        <button id="tReset" style="font-size:13px; min-width:0; padding:0 8px" title="Back to the drum's default pitch">default</button>
+      </div>
+      <div class="seg" role="tablist">
+        <button id="hBatter" class="on">Batter</button>
+        <button id="hReso">Reso</button>
+      </div>
+    </div>
+    <div id="resoBox" hidden style="margin-top:10px">
+      <div class="row" style="flex-wrap:nowrap">
+        <label for="resoSel" class="muted" style="white-space:nowrap">Reso vs batter</label>
+        <select id="resoSel" class="grow"></select>
+        <input type="number" id="resoCustom" min="-12" max="12" step="1" style="width:76px" title="Semitones" hidden>
+      </div>
+      <label class="row muted" style="gap:6px; margin-top:6px; flex-wrap:nowrap"><input type="checkbox" id="resoMeasured"> relative to the batter as measured (its last center hit), not its target note</label>
+      <div class="muted" id="resoHint" style="margin-top:4px"></div>
+    </div>
+    <div class="muted" id="tInfo" style="margin-top:6px"></div>
+  </section>
+
+  <section class="card" id="cardDrum">
+    <div class="row" style="justify-content:space-between">
+      <div class="seg" role="tablist" aria-label="Compare lugs to">
+        <button id="mMatch" class="on" title="Compare every lug to the median of this head">Match lugs</button>
+        <button id="mPitch" title="Compare every lug to the lug goal from the center hit">Shift to pitch</button>
+      </div>
+    </div>
+    <div class="muted" id="refInfo" style="margin-top:6px"></div>
+    <svg id="drum" viewBox="0 0 340 340" aria-label="Drum head, tap a lug to measure it"></svg>
+    <div class="status">
+      <div class="meter" id="meter"><div></div></div>
+      <div id="statusText" class="grow muted">Tap a lug on the drawing, then tap the drum next to that lug.</div>
+      <button id="btnStop" hidden>Stop</button>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <button id="btnRound" class="primary">New round</button>
+      <label class="row muted" style="gap:4px; margin:0"><input type="checkbox" id="chkAuto"> auto-advance</label>
+      <span class="grow"></span>
+      <button id="btnClear">Clear head</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>State of this head</h2>
+    <div class="tiles">
+      <div class="tile"><div class="k">Spread</div><div class="v" id="sSpread">-</div><div class="muted">cents, max - min</div></div>
+      <div class="tile"><div class="k" id="sMeanK">Head vs lug goal</div><div class="v" id="sMean">-</div><div class="muted" id="sMeanU">cents</div></div>
+      <div class="tile"><div class="k" id="sInK">Matching</div><div class="v" id="sIn">-</div><div class="muted" id="sTol"></div></div>
+    </div>
+    <p class="advice" id="advice"></p>
+  </section>
+
+  <section class="card">
+    <h2>Lugs</h2>
+    <table>
+      <thead><tr><th>Lug</th><th>Hz</th><th>vs median</th><th>to goal</th><th>last change</th><th>Do</th></tr></thead>
+      <tbody id="lugRows"></tbody>
+    </table>
+  </section>
+
+  <section class="card" id="centerCard">
+    <h2>Center hit</h2>
+    <div id="centerOut" class="muted">Tap the center of the drawing, then hit the middle of the drum once, with the other head muted. Shows the fundamental, how long it rings and whether it wobbles.</div>
+  </section>
+
+  <section class="card" id="drumCard">
+    <div class="row" style="justify-content:space-between">
+      <h2 style="margin:0">Whole drum</h2>
+      <div class="row"><button id="btnDrumHit" class="primary" title="Both heads open: hit the batter in the middle once">Drum hit</button><button id="btnDrumClear" title="Forget this drum hit (the learned coupling stays)">Clear</button></div>
+    </div>
+    <div id="drumOut" class="muted" style="margin-top:8px"></div>
+  </section>
+
+  <section class="card">
+    <details>
+      <summary>How to use</summary>
+      <ol class="muted" style="padding-left:18px">
+        <li>Choose the drum and the head. Lug 1 is the top of the drawing; pick a fixed reference on the drum for it (the badge, say) and number clockwise as you look at the head you are tuning.</li>
+        <li>Pretension: all rods finger tight, then equal turns in star order until the wrinkles are gone.</li>
+        <li>Mute the other head (lay the drum on a towel or a cushion). Press <b>New round</b> and lightly tap about 2-3 cm in from each lug in turn, with a stick tip or a finger. The app listens for one lug after the other in star order.</li>
+        <li><b>Match lugs:</b> adjust the coloured lugs, biggest first, until they agree with each other: blue is below the others (tighten), orange above (loosen). Select a lug and keep tapping it while you turn; the reading updates with every tap.</li>
+        <li>Turning one rod also moves its neighbours a little. When everything is close, start a new round.</li>
+        <li>Hit the center. It says how many cents the head is low or high, and measures this head's ratio of lug pitch to center pitch, which gives the lug goal.</li>
+        <li><b>Shift to pitch</b> (switches on by itself once the lugs match and a goal exists): turn every lug by the same small amount until each reads the lug goal. Hit the center again to confirm. Then do the other head.</li>
+        <li>Ratios from center hits on a matched head are kept per drum and head, so next time the lug goal is known before the first center hit.</li>
+        <li><b>Whole drum:</b> with both heads tuned, take the mute away, press <b>Drum hit</b> and hit the batter once. It shows the drum's note and how many cents to move every lug of each head so the drum lands on the target with the reso at its interval. Re-tune each head muted to its new center target, then hit the drum again to confirm.</li>
+      </ol>
+    </details>
+  </section>
+  </div>
+
+  <aside class="card" id="panel">
+    <h2 id="pTitle">Spectrum</h2>
+    <div id="pState" class="muted">Select a lug to listen. The live spectrum shows here while recording, then the evaluated spectrum and the pitch that was chosen.</div>
+    <svg id="pSvg" class="spec" viewBox="0 0 520 230" aria-label="Spectrum"></svg>
+    <svg id="pTrack" class="spec" viewBox="0 0 520 110" aria-label="Pitch over time" hidden></svg>
+    <div id="pInfo"></div>
+  </aside>
+  </div>
+</main>
+
+<div id="tip" hidden></div>
+
+<dialog id="dlg">
+  <div class="row" style="margin-bottom:8px"><h2 class="grow" style="margin:0">Drums</h2><button id="dlgClose">Close</button></div>
+  <ul class="drumlist" id="drumList"></ul>
+  <div class="row"><button id="btnAdd">Add drum</button><span class="grow"></span><button id="btnExport">Export</button><button id="btnImport">Import</button><input type="file" id="fileImport" accept="application/json" hidden></div>
+
+  <form id="drumForm" hidden>
+    <h2 style="margin-top:16px" id="formTitle">Drum</h2>
+    <label for="fName">Name</label><input type="text" id="fName" required>
+    <div class="form2">
+      <div><label for="fType">Type</label>
+        <select id="fType"><option value="tom">Rack tom</option><option value="floor">Floor tom</option><option value="snare">Snare</option><option value="kick">Bass drum</option><option value="other">Other</option></select></div>
+      <div><label for="fSize">Diameter (inch)</label><input type="number" id="fSize" min="6" max="28" step="0.5" required></div>
+      <div><label for="fLugs">Lugs per head</label><input type="number" id="fLugs" min="3" max="16" step="1" required></div>
+      <div><label for="fNote">Default pitch (fundamental)</label><div class="row" style="flex-wrap:nowrap"><input type="text" id="fNote" placeholder="e.g. A2" required><button type="button" id="fSuggest">Suggest</button></div><div class="muted" id="fNoteHz" style="margin-top:3px"></div></div>
+      <div><label for="fResoSel">Reso head vs batter</label>
+        <div class="row" style="flex-wrap:nowrap"><select id="fResoSel"></select><input type="number" id="fReso" min="-12" max="12" step="1" style="width:76px" title="Semitones"></div>
+        <div class="muted" id="fResoHint" style="margin-top:3px"></div></div>
+      <div><label>Learned ratios</label><div id="fRatios" class="muted" style="min-height:40px; padding-top:4px"></div></div>
+    </div>
+    <p class="muted">The ratio of lug pitch to center pitch is measured by each center hit on a matched head and kept per head; the lug goal uses the median of the last five. Drum hits record how the open drum's pitch relates to the muted batter, per reso interval. <button type="button" id="fForget">Forget this drum's learned values</button></p>
+    <div class="row" style="margin-top:10px"><button type="submit" class="primary">Save</button><button type="button" id="fCancel">Cancel</button></div>
+  </form>
+
+  <h2 style="margin-top:18px">Settings</h2>
+  <div class="form2">
+    <div><label for="sTolIn">In tune within (cents)</label><input type="number" id="sTolIn" min="1" max="30" step="1"></div>
+    <div><label for="sSens">Tap sensitivity</label><select id="sSens"><option value="0.5">low</option><option value="1">normal</option><option value="2">high</option><option value="4">very high</option></select></div>
+    <div style="grid-column:1/-1"><label for="sMic">Microphone</label><select id="sMic"></select>
+      <div class="muted" id="sMicInfo" style="margin-top:3px"></div></div>
+  </div>
+</dialog>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
