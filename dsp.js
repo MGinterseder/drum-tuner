@@ -197,6 +197,8 @@ function bandSnrDb(spec, hz, amp, fmin, fmax) {
 // With both heads free, the drum's lowest mode moves both heads the same way and hardly
 // squeezes the air. Model: muted batter^2 = open drum^2 + A, with A fixed for a drum
 // (assumed; A is in Hz^2 and grows with the air stiffness of the shell).
+// Not used by the app since DEC-0017, which compares every center stroke with the target note;
+// kept for the tests and for comparing drum-hit records.
 export const airTerm = (batterHz, drumHz) => batterHz ** 2 - drumHz ** 2;
 // Muted batter pitch that makes the open drum sound at drumHz, or null when impossible.
 export const mutedBatterFor = (drumHz, A) => (drumHz ** 2 + A > 0 ? Math.sqrt(drumHz ** 2 + A) : null);
@@ -435,6 +437,7 @@ function toneMag(x, start, len, hz, sr) {
 // Center hit. Returns the fundamental, its T60 decay, how much its envelope wobbles around
 // a straight exponential decay (beating from uneven tension shows up here), and the
 // strongest overtone in dB relative to the fundamental.
+export const CENTER_PICK_DB = 20;
 export function analyseCenterHit(x, sr, opts = {}) {
   const { index: on, peak } = findOnset(x);
   if (peak < 1e-4) return { ok: false, reason: 'silence' };
@@ -446,7 +449,15 @@ export function analyseCenterHit(x, sr, opts = {}) {
   const fHi = opts.expectedHz ? opts.expectedHz * 1.6 : 400;
   const coarse = findPeaks(spectrum(x, sr, start0, len0), fLo, fHi);
   if (!coarse.length) return { ok: false, reason: 'no fundamental in range' };
-  const pick = coarse[0];
+  // DEC-0017: with a target, the mode is the one nearest the target among the peaks within
+  // CENTER_PICK_DB of the strongest in the band. A drum can ring a second strong low mode
+  // (107 Hz under a 175 Hz head on the user's tom), and which of the two is loudest flips with
+  // the hit and with how late the window starts, so "strongest" jumped between them.
+  const strong = coarse.filter(p => p.amp >= coarse[0].amp * 10 ** (-CENTER_PICK_DB / 20));
+  const pick = opts.expectedHz
+    ? strong.reduce((a, b) => (Math.abs(cents(b.hz, opts.expectedHz)) < Math.abs(cents(a.hz, opts.expectedHz)) ? b : a))
+    : coarse[0];
+  const pickedNearest = pick !== coarse[0];
   const st = findSettle(x, sr, on, pick.hz, P);
   const { start, len } = settledWindow(x, sr, on, st.settleS, P, endS, st.model && st.model !== 'flat');
   const spec = spectrum(x, sr, start, len);
@@ -463,7 +474,10 @@ export function analyseCenterHit(x, sr, opts = {}) {
   const shown = all.filter(p => p.hz >= fLo / 1.25 && p.hz <= fHi * 4);
   const view = makeView(spec, fLo, fHi, shown, fund, {
     kind: 'center', expectedHz: opts.expectedHz || null, hi: fHi * 4, overtoneHz: overtone ? overtone.hz : null,
-    why: 'strongest peak in the fundamental band, followed through the ring',
+    why: pickedNearest
+      ? `nearest the target among peaks within ${CENTER_PICK_DB} dB of the strongest (${coarse[0].hz.toFixed(1)} Hz), followed through the ring`
+      : opts.expectedHz ? 'strongest peak in the fundamental band and nearest the target, followed through the ring'
+        : 'strongest peak in the fundamental band, followed through the ring',
     track: st.track, settleMs: Math.round(settleMs), glideCents: st.glideCents,
     model: st.model, leftCents: st.leftCents, settledHz: readHz(st, fund), modelWhy: modelWhy[st.model] || '',
     ringMs: Math.round(endS * 1000), peakDb: 20 * Math.log10(peak),

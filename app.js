@@ -87,6 +87,7 @@ function session(d = drum()) {
     L.length = d.lugs;
   }
   if (s.targetMidi == null) s.targetMidi = D.parseNote(d.note) ?? 45;
+  retireOldReadings(s);
   return s;
 }
 const head = () => session().heads[session().head];
@@ -112,6 +113,19 @@ function resoPreset(d = drum()) {
 // position. Learned ratios and air terms are kept only when taken this way; values recorded with
 // the drum lying on a towel (sealed shell, much larger air term) carry no tag and are skipped.
 const MUTE = 'light';
+
+// Peak rule a center stroke was read with (DEC-0017). Center hits, drum hits and lug/center
+// ratios recorded before it carry no tag: they may hold the 107 Hz mode instead of the head's
+// fundamental, so they are set aside rather than used (DEC-0018).
+const PICK = 'nearest';
+// Moves a session's untagged center hits and drum hit out of use, kept as oldCenter / oldDrumHit
+// so the cards can say why they are gone.
+function retireOldReadings(s) {
+  for (const h of Object.values(s.heads)) {
+    if (h.center && h.center.pick !== PICK) { h.oldCenter = h.center; h.center = null; }
+  }
+  if (s.drumHit && s.drumHit.pick !== PICK) { s.oldDrumHit = s.drumHit; delete s.drumHit; }
+}
 
 // Geometric mean of a head's latest lug readings (this round or the previous one), or null
 // unless every lug has one.
@@ -142,75 +156,54 @@ function resoBase() {
   return { hz: batterTarget().hz, source: 'target' };
 }
 
-// ---------------------------------------------------------------- whole drum (DEC-0008)
-// The target note is the drum's note as played: batter hit with the reso free. With both
-// heads open they ring together through the air inside the shell, so the drum's pitch is not
-// the batter's muted pitch. The coupling k = drum pitch / batter muted center pitch is
-// measured by a "drum hit" and kept per drum and reso interval; the batter's muted target is
-// then target / k. Without a measured k, the batter is tuned to the target itself (k = 1).
+// ---------------------------------------------------------------- whole drum (DEC-0017)
+// Every center stroke, the muted batter's center hit and the open drum hit alike, is compared
+// with the target note itself. The open drum is no longer converted to a different muted-batter
+// target through an air term (DEC-0011, superseded): the 772-cent gap that model was built on
+// came from reading two different modes (107 Hz vs 175 Hz), not from the drum. Drum hits still
+// record the open-vs-muted gap per drum, so it can be checked.
 const resoIv = (d = drum()) => Number(d.resoInterval) || 0;
 function couplingHist(d = drum()) { d.coupling ||= []; return d.coupling; }
-// Median air term A of the last 5 drum hits at the current interval, taken with the light mute
-// (entries from before DEC-0011 carry no A, entries from before DEC-0015 no mute; both skipped).
-function learnedCoupling(d = drum()) {
-  const a = couplingHist(d).filter(e => e.A != null && e.mute === MUTE && Math.abs(e.iv - resoIv(d)) < 0.5).slice(-5).map(e => e.A).sort((x, y) => x - y);
-  return a.length ? { A: a[Math.floor(a.length / 2)], n: a.length } : null;
+// Open drum vs muted batter, median cents over the last 5 drum hits recorded with the light mute
+// since DEC-0017 (earlier entries were read with the strongest-peak rule and are skipped).
+function openVsMuted(d = drum()) {
+  const a = couplingHist(d).filter(e => e.mute === MUTE && e.pick === PICK && e.cents != null).slice(-5).map(e => e.cents);
+  return a.length ? { cents: medianOf(a), n: a.length } : null;
 }
-// How well earlier drum hits predicted later ones: median |error| in cents, or null.
-function modelCheck(d = drum()) {
-  const e = couplingHist(d).filter(x => x.mute === MUTE && x.predErr != null).map(x => Math.abs(x.predErr));
-  return e.length ? { med: medianOf(e), n: e.length } : null;
-}
-// Coupling in use: this session's drum hit when it measured one at the current interval,
-// else the learned one, else none.
-function coupling() {
-  const dh = session().drumHit;
-  if (dh && dh.A != null && Math.abs(dh.iv - resoIv()) < 0.5) return { A: dh.A, source: 'hit' };
-  const l = learnedCoupling();
-  return l ? { A: l.A, source: 'history', n: l.n } : null;
-}
-// Muted-batter target fundamental: the pitch that makes the open drum sound the target note.
+// Muted-batter target fundamental: the target note.
 function batterTarget() {
-  const note = D.midiToHz(session().targetMidi), c = coupling();
-  const hz = c ? D.mutedBatterFor(note, c.A) : null;
-  return hz ? { hz, note, A: c.A, source: c.source, n: c.n } : { hz: note, note, A: null };
+  const note = D.midiToHz(session().targetMidi);
+  return { hz: note, note };
 }
 
-// Target fundamental of the current head: for the batter the target note corrected by the
-// coupling (muted batter); for the reso, the batter (measured or target) shifted by the
-// drum's reso interval.
+// Target fundamental of the current head: for the batter the target note; for the reso, the
+// batter (measured or target) shifted by the drum's reso interval.
 function targetFund() {
   const s = session();
   if (s.head !== 'reso') return batterTarget().hz;
   return resoBase().hz * 2 ** (resoIv() / 12);
 }
 
-// Plan from a drum hit at hz (DEC-0015). The batter's muted pitch comes from batterNow(); the
-// reso's interval is read from the lug means of both heads, which hardly depend on the shell air.
-// Moving both heads by the same number of cents is assumed to keep A; the reso move also
-// corrects its interval error. Before recording, the earlier air term predicts this hit, so the
-// model is checked on every drum hit.
+// Plan from a drum hit at hz (DEC-0017). The drum is compared with the target note; every lug of
+// the batter moves by the drum's error in cents. The reso's interval is read from the lug means of
+// both heads, and its move also corrects its interval error. When a muted batter center pitch is
+// known (batterNow), the open-vs-muted gap is recorded for this drum.
 function drumPlan(hz) {
   const s = session(), d = drum(), tol = S.settings.tolCents;
   const note = D.midiToHz(s.targetMidi);
   const b = batterNow(s, d), bl = lugMean('batter', s), rl = lugMean('reso', s);
-  const out = { hz, iv: resoIv(d), vsTarget: D.cents(hz, note), k: null, recorded: false, mute: MUTE };
-  if (!b) { out.notRecorded = 'needs a batter center hit (reso muted with the pad or a hand) first'; return out; }
-  const prev = learnedCoupling(d), pred = prev ? D.openFromBatter(b.hz, prev.A) : null;
-  if (pred) Object.assign(out, { predHz: pred, predErr: D.cents(hz, pred), predN: prev.n });
-  const k = hz / b.hz;
-  if (!(k > 0.4 && k < 1.4)) { out.notRecorded = `drum/batter ratio ${k.toFixed(2)} is implausible, probably a wrong peak`; return out; }
-  const A = D.airTerm(b.hz, hz), gb = D.mutedBatterFor(note, A);
-  if (!gb) { out.notRecorded = 'the model gives no batter pitch for this target'; return out; }
+  const out = { hz, iv: resoIv(d), vsTarget: D.cents(hz, note), k: null, recorded: false, mute: MUTE, pick: PICK };
   const ivErr = bl && rl ? D.cents(rl.hz, bl.hz * 2 ** (out.iv / 12)) : null;
-  const batterShift = D.cents(gb, b.hz);
-  Object.assign(out, { k, A, batterHz: b.hz, batterSource: b.source, ivErr, batterGoal: gb, batterShift,
-    resoShift: ivErr != null ? batterShift - ivErr : null });
-  if (ivErr == null) out.notRecorded = 'the reso’s interval is unknown until every lug of both heads is measured';
+  out.ivErr = ivErr;
+  if (!b) { out.notRecorded = 'no batter center hit (reso muted) to compare it with'; return out; }
+  const k = hz / b.hz;
+  Object.assign(out, { k, batterHz: b.hz, batterSource: b.source });
+  if (!(k > 0.4 && k < 1.4)) out.notRecorded = `drum/batter ratio ${k.toFixed(2)} is implausible, probably a wrong peak`;
+  else if (ivErr == null) out.notRecorded = 'the reso’s interval is unknown until every lug of both heads is measured';
   else if (Math.abs(ivErr) > 4 * tol) out.notRecorded = `the reso was ${Math.round(Math.abs(ivErr))} cents off its interval, more than ${4 * tol}`;
   else {
-    couplingHist(d).push({ A: Math.round(A), k: Math.round(k * 10000) / 10000, iv: out.iv, t: Date.now(), ivErr: Math.round(ivErr),
-      mute: MUTE, batterSource: b.source, ...(out.predErr != null ? { predErr: Math.round(out.predErr) } : {}) });
+    couplingHist(d).push({ k: Math.round(k * 10000) / 10000, cents: Math.round(D.cents(hz, b.hz)), iv: out.iv, t: Date.now(),
+      ivErr: Math.round(ivErr), mute: MUTE, pick: PICK, batterSource: b.source });
     out.recorded = true;
   }
   return out;
@@ -230,7 +223,7 @@ function ratioHist(d = drum(), h = session().head) {
 }
 // Median of the last 5 ratios recorded with the light mute, or null.
 function learnedRatio(d = drum(), h = session().head) {
-  const a = ratioHist(d, h).filter(e => e.mute === MUTE).slice(-5).map(e => e.r).sort((x, y) => x - y);
+  const a = ratioHist(d, h).filter(e => e.mute === MUTE && e.pick === PICK).slice(-5).map(e => e.r).sort((x, y) => x - y);
   return a.length ? { r: a[Math.floor(a.length / 2)], n: a.length } : null;
 }
 function lugGoal() {
@@ -565,11 +558,7 @@ function render() {
   $('hReso').classList.toggle('on', s.head === 'reso');
   const tf = targetFund();
   const st = stats();
-  const bt = batterTarget();
-  let headLine = bt.A != null
-    ? `Drum note ${D.hzToNote(bt.note).name} ${bt.note.toFixed(1)} Hz with both heads open; batter alone (reso muted) ${bt.hz.toFixed(1)} Hz (${D.hzToNote(bt.hz).name}), ` +
-      `${bt.source === 'hit' ? 'from the last drum hit' : `from ${bt.n} earlier drum hit${bt.n > 1 ? 's' : ''}`}.`
-    : `Target fundamental ${tf.toFixed(1)} Hz (${D.hzToNote(tf).name}).`;
+  let headLine = `Target fundamental ${tf.toFixed(1)} Hz (${D.hzToNote(tf).name}), for the center hit and the drum hit alike.`;
   if (s.head === 'reso') {
     const b = resoBase(), iv = Number(d.resoInterval) || 0;
     const ivTxt = iv ? `${iv > 0 ? '+' : '−'}${Math.abs(iv)} semitone${Math.abs(iv) === 1 ? '' : 's'}` : 'same pitch';
@@ -638,13 +627,15 @@ function render() {
 function renderDrumHit() {
   const dh = session().drumHit, out = $('drumOut'), tol = S.settings.tolCents;
   if (!dh) {
+    const old = session().oldDrumHit;
     out.className = 'muted';
-    out.textContent = 'With the drum on its stand, both heads matched and the batter center hit once (reso under the pad or your hand), take the pad or hand off, press Drum hit and hit the batter in the middle once. Shows the drum’s note and how far to move every lug of each head. Repeat after each move until the drum is on pitch.';
+    out.textContent = (old ? `The last drum hit (${old.hz.toFixed(1)} Hz) was read with the old peak rule, which could pick the wrong mode, so it is set aside. ` : '') +
+      'With the drum on its stand, both heads matched and the batter center hit once (reso under the pad or your hand), take the pad or hand off, press Drum hit and hit the batter in the middle once. Shows the drum’s note and how far to move every lug of each head. Repeat after each move until the drum is on pitch.';
     return;
   }
   if (dh.mute !== MUTE) {
     out.className = 'muted';
-    out.textContent = `Last drum hit ${dh.hz.toFixed(1)} Hz was taken with the old towel mute, so its air term no longer applies. Hit the drum again.`;
+    out.textContent = `Last drum hit ${dh.hz.toFixed(1)} Hz was taken with the old towel mute. Hit the drum again.`;
     return;
   }
   const note = D.midiToHz(session().targetMidi), dev = D.cents(dh.hz, note);
@@ -655,24 +646,24 @@ function renderDrumHit() {
   lines.push(`Drum (both heads open) <b>${D.hzToNote(dh.hz).name}</b> ${dh.hz.toFixed(1)} Hz, target ${D.hzToNote(note).name} ${note.toFixed(1)} Hz.`);
   const moved = ['batter', 'reso'].filter(h => session().heads[h].lugs.some(r => r && r.t > dh.t));
   if (moved.length) lines.push(`<span class="muted">The ${moved.join(' and ')} lugs were re-measured after this drum hit; hit the drum again to check the result.</span>`);
-  if (dh.predHz) lines.push(`Model check: from the batter and ${dh.predN} earlier drum hit${dh.predN > 1 ? 's' : ''} the app expected ${dh.predHz.toFixed(1)} Hz; measured ${fmtC(dh.predErr)} cents from that.`);
-  if (dh.A != null && D.mutedBatterFor(note, dh.A)) {
-    // Recomputed from the stored air term, so changing the target note updates the advice.
-    const gb = D.mutedBatterFor(note, dh.A), bs = D.cents(gb, dh.batterHz);
-    Object.assign(dh, { batterGoal: gb, batterShift: bs, resoShift: dh.ivErr != null ? bs - dh.ivErr : null });
-    const mv = (name, shift) => Math.abs(shift) <= tol
-      ? `${name}: keep (within ${tol} cents).`
-      : `${name}: <b>${shift > 0 ? 'raise' : 'lower'} every lug by about ${Math.abs(Math.round(shift))} cents</b>.`;
-    lines.push(mv('Batter', dh.batterShift) + ` Muted center ${dh.batterHz.toFixed(1)} → ${gb.toFixed(1)} Hz (${D.hzToNote(gb).name})` +
-      (dh.batterSource === 'lugs' ? ', worked out from its lugs because they changed after its last center hit.' : '.'));
-    lines.push(dh.resoShift != null ? mv('Reso', dh.resoShift) + ' Its lug goal follows the batter’s lugs, so tune it after the batter.'
-      : 'Reso: measure every lug of both heads to get its move; its lug goal follows the batter’s lugs.');
-    if (dh.ivErr != null && Math.abs(dh.ivErr) > tol) lines.push(`<span class="muted">The reso lugs were ${Math.round(Math.abs(dh.ivErr))} cents ${dh.ivErr > 0 ? 'above' : 'below'} their interval to the batter’s lugs; the reso move includes that.</span>`);
-    if (dh.batterShift > 300) lines.push(`<span class="sharp">That is a big raise.</span> The open drum sounds ${D.hzToNote(dh.hz).name} now. If you liked that sound, set the target note near it instead (− on the target card); the app then works out the muted batter pitch for it.`);
-    lines.push(`Open drum vs batter alone at this hit: ${fmtC(D.cents(dh.hz, dh.batterHz))} cents (air in the shell: √A = ${Math.sqrt(Math.max(0, dh.A)).toFixed(0)} Hz)` +
-      (dh.recorded ? `, recorded for this drum (${couplingHist().filter(e => e.mute === MUTE).length} with this mute so far).` : `, not recorded: ${dh.notRecorded}.`) +
-      ' Next: reso under the pad or hand, <b>Shift to pitch</b> on the batter, then on the reso, then Drum hit again. A batter center hit in between is optional.');
-  } else lines.push(`No move worked out: ${dh.notRecorded}.`);
+  // DEC-0017: the move is the drum's own error against the target note, recomputed here so
+  // changing the target note updates the advice (also for drum hits stored before DEC-0017).
+  const bs = -dev, rs = dh.ivErr != null ? bs - dh.ivErr : null;
+  const mv = (name, shift) => Math.abs(shift) <= tol
+    ? `${name}: keep (within ${tol} cents).`
+    : `${name}: <b>${shift > 0 ? 'raise' : 'lower'} every lug by about ${Math.abs(Math.round(shift))} cents</b>.`;
+  lines.push(mv('Batter', bs));
+  lines.push(rs != null ? mv('Reso', rs) + ' Its lug goal follows the batter’s lugs, so tune it after the batter.'
+    : 'Reso: measure every lug of both heads to get its move; its lug goal follows the batter’s lugs.');
+  if (dh.ivErr != null && Math.abs(dh.ivErr) > tol) lines.push(`<span class="muted">The reso lugs were ${Math.round(Math.abs(dh.ivErr))} cents ${dh.ivErr > 0 ? 'above' : 'below'} their interval to the batter’s lugs; the reso move includes that.</span>`);
+  if (bs > 300) lines.push(`<span class="sharp">That is a big raise.</span> The open drum sounds ${D.hzToNote(dh.hz).name} now. If you liked that sound, set the target note near it instead (− on the target card).`);
+  if (dh.batterHz) {
+    const gap = D.cents(dh.hz, dh.batterHz);
+    lines.push(`Open drum vs batter alone (reso muted)${dh.batterSource === 'lugs' ? ', the batter worked out from its lugs' : ''}: ${fmtC(gap)} cents` +
+      (dh.recorded ? `, recorded for this drum.` : `, not recorded: ${dh.notRecorded}.`) +
+      (Math.abs(gap) > tol ? ' Both are compared with the target note as they are, so after this move the batter’s center hit reads that far off the target.' : ''));
+  } else if (dh.notRecorded) lines.push(`<span class="muted">Open vs muted not compared: ${dh.notRecorded}.</span>`);
+  lines.push('Next: reso under the pad or hand, <b>Shift to pitch</b> on the batter, then on the reso, then Drum hit again.');
   const gl = glideText(dh.view, false);
   if (gl) lines.push(gl);
   if (dh.decayS) lines.push(`Rings for about ${dh.decayS.toFixed(1)} s (time to fall 60 dB).`);
@@ -683,10 +674,11 @@ function renderDrumHit() {
 }
 
 function renderCenter() {
-  const c = head().center, out = $('centerOut');
+  const c = head().center, out = $('centerOut'), old = head().oldCenter;
   if (!c) {
     out.className = 'muted';
-    out.textContent = 'Tap the center of the drawing, then hit the middle of the drum once, with the other head under the gel pad or your hand. Shows whether the head is high or low, how long it rings and whether it wobbles.';
+    out.textContent = (old ? `The last center hit (${old.hz.toFixed(1)} Hz) was read with the old peak rule, which could pick the wrong mode, so it is set aside. ` : '') +
+      'Tap the center of the drawing, then hit the middle of the drum once, with the other head under the gel pad or your hand. Shows whether the head is high or low, how long it rings and whether it wobbles.';
     return;
   }
   const tf = targetFund();
@@ -738,7 +730,7 @@ function centerRatio(hz, wobbleDb) {
   if (st.spread > 4 * tol) out.notRecorded = `lugs ${Math.round(st.spread)} cents apart, more than ${4 * tol}`;
   else if (wobbleDb != null && wobbleDb >= 2.5) out.notRecorded = 'the center note beats';
   else {
-    ratioHist().push({ r: Math.round(ratio * 10000) / 10000, t: Date.now(), spread: Math.round(st.spread), centerHz: Math.round(hz * 100) / 100, mute: MUTE });
+    ratioHist().push({ r: Math.round(ratio * 10000) / 10000, t: Date.now(), spread: Math.round(st.spread), centerHz: Math.round(hz * 100) / 100, mute: MUTE, pick: PICK });
     out.recorded = true;
   }
   return out;
@@ -760,7 +752,10 @@ const TICKS = [20, 30, 40, 50, 60, 80, 100, 150, 200, 300, 400, 500, 600, 800, 1
 function drawSpectrum(svg, v, o = {}) {
   const W = o.w || 520, H = o.h || 230, small = !!o.small;
   const L = small ? 6 : 38, R = 8, T = small ? 6 : 18, B = small ? 16 : 26;
-  const yMin = o.yMin ?? -60, yMax = o.yMax ?? 0;
+  // Evaluated views are in dB relative to the chosen peak. Peaks louder than it (another mode)
+  // used to be cut off at 0 dB; the top of the scale now rises to the loudest point (DEC-0018).
+  const top = o.live ? 0 : Math.max(0, ...v.pts.map(p => p[1]), ...(v.peaks || []).map(p => p.db));
+  const yMax = o.yMax ?? Math.ceil(top / 10) * 10, yMin = o.yMin ?? yMax - 60;
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   svg.textContent = '';
   const X = hz => L + (W - L - R) * Math.log(hz / v.lo) / Math.log(v.hi / v.lo);
@@ -1233,7 +1228,7 @@ function finishCapture() {
       panelState(`Rejected: ${r.reason}. Still listening, hit again.`, true);
       return;
     }
-    h.center = { hz: r.hz, decayS: r.decayS, wobbleDb: r.wobbleDb, wobbleHz: r.wobbleHz, overtone: r.overtone, clipped: r.clipped, clipMs: r.clipMs, t: Date.now(), view: r.view,
+    h.center = { hz: r.hz, decayS: r.decayS, wobbleDb: r.wobbleDb, wobbleHz: r.wobbleHz, overtone: r.overtone, clipped: r.clipped, clipMs: r.clipMs, t: Date.now(), view: r.view, pick: PICK,
       ...centerRatio(r.hz, r.wobbleDb) };
     save();
     const dev = D.cents(r.hz, tf);
@@ -1291,7 +1286,7 @@ $('btnRound').onclick = () => {
 };
 $('btnClear').onclick = () => {
   if (!confirm(`Clear all readings of the ${session().head} head of ${drum().name}?`)) return;
-  const h = head(); h.lugs = h.lugs.map(() => null); h.center = null; h.phase = 'match'; h.autoSwitched = false; save();
+  const h = head(); h.lugs = h.lugs.map(() => null); h.center = null; delete h.oldCenter; h.phase = 'match'; h.autoSwitched = false; save();
   disarm();
 };
 $('resoSel').onchange = e => setReso(e.target.value, drum().resoInterval);
@@ -1301,7 +1296,7 @@ $('mMatch').onclick =() => { head().phase = 'match'; head().autoSwitched = true;
 $('mPitch').onclick = () => { head().phase = 'pitch'; save(); render(); };
 $('btnDrumHit').onclick = () => arm('drum');
 $('btnCenter').onclick = () => arm('center');
-$('btnDrumClear').onclick = () => { delete session().drumHit; save(); render(); };
+$('btnDrumClear').onclick = () => { delete session().drumHit; delete session().oldDrumHit; save(); render(); };
 
 // ---------------------------------------------------------------- drum manager
 let editingId = null;
@@ -1372,10 +1367,8 @@ function updateNoteHz() {
     const l = d ? learnedRatio(d, h) : null;
     parts.push(`${h === 'batter' ? 'Batter' : 'Reso'}: ${l ? `${l.r.toFixed(3)} (${l.n} hit${l.n > 1 ? 's' : ''})` : 'none yet'}`);
   }
-  const lc = d ? learnedCoupling(d) : null;
-  const mc = d ? modelCheck(d) : null;
-  parts.push(`Open drum, air term √A at this reso interval (pad or hand mute): ${lc ? `${Math.sqrt(Math.max(0, lc.A)).toFixed(0)} Hz (${lc.n} drum hit${lc.n > 1 ? 's' : ''})` : 'none yet'}` +
-    (mc ? `; model predicted later drum hits to a median ${Math.round(mc.med)} cents (${mc.n})` : ''));
+  const ov = d ? openVsMuted(d) : null;
+  parts.push(`Open drum vs muted batter: ${ov ? `median ${fmtC(ov.cents)} cents (${ov.n} drum hit${ov.n > 1 ? 's' : ''})` : 'none yet'}`);
   $('fRatios').textContent = parts.join(' · ');
   if (m == null) { $('fNoteHz').textContent = 'Note name and octave, e.g. A2, F#2, Bb1'; return; }
   const hz = D.midiToHz(m), lb = d && learnedRatio(d, 'batter');
@@ -1465,7 +1458,7 @@ async function receiveSync(text) {
   const when = new Date(j.t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
   const ok = confirm(`Take over ${j.drums.length} drum${j.drums.length > 1 ? 's' : ''} from the ${j.from} (sent ${when})?\n\n` +
     j.drums.map(d => `· ${drumLabel(d)} · ${d.note}`).join('\n') +
-    '\n\nDrums with the same name are replaced, learned ratios and air terms are combined. Drums only on this device and all readings stay.');
+    '\n\nDrums with the same name are replaced, learned ratios and drum-hit records are combined. Drums only on this device and all readings stay.');
   if (!ok) return false;
   mergeDrums(S, j.drums, j.settings);
   save(); render();

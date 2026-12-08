@@ -266,9 +266,9 @@ details summary { cursor:pointer; color:var(--muted); font-size:14px; }
         <li><b>Center hit.</b> Hit the batter's center once (reso still muted). It measures the head's ratio of lug pitch to center pitch, which gives the lug goal. Marked "learned" when earlier hits already give one: then it is optional.</li>
         <li><b>Batter to pitch.</b> <b>Shift to pitch</b> (switches on by itself once the lugs match and a goal exists): turn every lug by the same small amount until each reads the lug goal.</li>
         <li><b>Reso.</b> Match its lugs (batter muted). Its lug goal is the batter's lugs at the chosen interval, by lug pitch, so it needs no center hit.</li>
-        <li><b>Drum hit.</b> Take the pad or hand off, press <b>Drum hit</b> and hit the batter in the middle once. The card says how many cents to move every lug of each head, and the lug goals follow. Repeat steps 4 to 6; two or three rounds usually do it.</li>
+        <li><b>Drum hit.</b> Take the pad or hand off, press <b>Drum hit</b> and hit the batter in the middle once. The card compares the drum with the target note and says how many cents to move every lug of each head. Repeat steps 4 to 6; two or three rounds usually do it.</li>
       </ol>
-      <p class="muted">Ratios and the drum's air term are kept per drum, and every drum hit checks how well the earlier ones predicted it.</p>
+      <p class="muted">The center hit and the drum hit are both compared with the target note itself. Lug/center ratios are kept per drum, and every drum hit records how far the open drum sits from the muted batter.</p>
     </details>
   </section>
   </div>
