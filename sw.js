@@ -1,8 +1,8 @@
 // Service worker: offline use on the phone (DEC-0012).
 // Network first: online, every request goes to the server and the copy in the cache is refreshed,
 // so a published update arrives on the next open. Offline, the cached copy is served.
-const CACHE = 'drum-tuner-v1';
-const FILES = ['./', 'index.html', 'app.js', 'dsp.js', 'kit.js', 'manifest.webmanifest',
+const CACHE = 'drum-tuner-v2';
+const FILES = ['./', 'index.html', 'app.js', 'dsp.js', 'kit.js', 'qr.js', 'manifest.webmanifest',
   'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {

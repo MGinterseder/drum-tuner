@@ -2,7 +2,7 @@
 // Written by tools/kit_from_firefox.py from the laptop's saved drums; edit there, not here.
 export const KIT = {
  "version": "2fea9ad26697",
- "written": "2026-12-07",
+ "written": "2026-12-08",
  "drums": [
   {
    "id": "6l1z6hqh",

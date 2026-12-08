@@ -2,6 +2,7 @@
 // Analysis lives in dsp.js. Everything is stored in localStorage under STORE.
 import * as D from './dsp.js';
 import { KIT } from './kit.js';
+import * as QR from './qr.js';
 
 const STORE = 'drumtuner.v1';
 const NS = 'http://www.w3.org/2000/svg';
@@ -46,15 +47,22 @@ function load() {
 // the union of both, drums not in the kit are kept. Readings in progress are never touched.
 function applyKit(s) {
   if (!KIT || !KIT.drums.length || s.kitVersion === KIT.version) return s;
+  mergeDrums(s, KIT.drums, KIT.settings);
+  s.kitVersion = KIT.version;
+  localStorage.setItem(STORE, JSON.stringify(s));
+  return s;
+}
+// Merge drums from the kit or from the other device (DEC-0014) into state s.
+function mergeDrums(s, incoming, settings) {
   const merge = (a = [], b = []) => {
     const seen = new Set(), out = [];
     for (const e of [...a, ...b]) { const k = JSON.stringify(e); if (!seen.has(k)) { seen.add(k); out.push(e); } }
     return out.sort((x, y) => (x.t || 0) - (y.t || 0));
   };
-  for (const k of KIT.drums) {
+  for (const k of incoming) {
     // Same id, else same name (a browser that started from the example drums has other ids).
     const kd = JSON.parse(JSON.stringify(k));
-    const ex = s.drums.find(d => d.id === kd.id) || s.drums.find(d => d.name === kd.name && !KIT.drums.some(q => q.id === d.id));
+    const ex = s.drums.find(d => d.id === kd.id) || s.drums.find(d => d.name === kd.name && !incoming.some(q => q.id === d.id));
     if (!ex) { s.drums.push({ resoInterval: 0, ratios: { batter: [], reso: [] }, ...kd }); continue; }
     if (ex.id !== kd.id) {  // keep its readings under the kit's id
       if (s.sessions[ex.id]) { s.sessions[kd.id] = s.sessions[ex.id]; delete s.sessions[ex.id]; }
@@ -64,10 +72,7 @@ function applyKit(s) {
     Object.assign(ex, kd, { ratios, coupling: merge(ex.coupling, kd.coupling) });
   }
   if (!s.drums.some(d => d.id === s.selectedId)) s.selectedId = s.drums[0].id;
-  Object.assign(s.settings, KIT.settings);
-  s.kitVersion = KIT.version;
-  localStorage.setItem(STORE, JSON.stringify(s));
-  return s;
+  if (settings) Object.assign(s.settings, settings);
 }
 const save = () => localStorage.setItem(STORE, JSON.stringify(S));
 
@@ -1248,6 +1253,102 @@ $('fileImport').onchange = async e => {
   e.target.value = '';
 };
 
+// ---------------------------------------------------------------- send to the other device
+// DEC-0014. The drums, learned values and settings travel inside a link to the other device's
+// copy of the app: #sync=<deflate-raw, base64url JSON>. On the laptop the link is shown as a QR
+// code for the phone camera; on the phone it goes out through the share sheet. Opening the link
+// asks before merging (mergeDrums: the same rules as the built-in kit). Readings never travel.
+const PHONE_URL = 'https://mginterseder.github.io/drum-tuner/';
+const LAPTOP_URL = 'http://localhost:8123/';  // Firefox keeps the laptop's drums for this address
+const onLaptop = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+const other = onLaptop ? 'phone' : 'laptop';
+const KEEP_LEARNED = 20;  // newest learned values sent per list; the app uses the last five (assumed margin)
+const b64u = b => btoa(Array.from(b, c => String.fromCharCode(c)).join('')).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = t => Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+const streamBytes = async (bytes, tf) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(tf)).arrayBuffer());
+
+async function syncLink() {
+  const last = (a = []) => a.slice(-KEEP_LEARNED);
+  const drums = S.drums.map(d => ({ ...d, ratios: { batter: last(d.ratios?.batter), reso: last(d.ratios?.reso) }, coupling: last(d.coupling) }));
+  const { tolCents, sensitivity, autoAdvance } = S.settings;
+  const json = new TextEncoder().encode(JSON.stringify({ v: 1, from: onLaptop ? 'laptop' : 'phone', t: Date.now(), drums, settings: { tolCents, sensitivity, autoAdvance } }));
+  const code = window.CompressionStream ? 'z' + b64u(await streamBytes(json, new CompressionStream('deflate-raw'))) : 'j' + b64u(json);
+  return (onLaptop ? PHONE_URL : LAPTOP_URL) + '#sync=' + code;
+}
+async function readSyncLink(text) {
+  const m = /#sync=([zj])([A-Za-z0-9_-]+)/.exec(text || '');
+  if (!m) throw new Error('no drum data in this link');
+  let bytes = unb64u(m[2]);
+  if (m[1] === 'z') bytes = await streamBytes(bytes, new DecompressionStream('deflate-raw'));
+  const j = JSON.parse(new TextDecoder().decode(bytes));
+  if (j.v !== 1 || !Array.isArray(j.drums) || !j.drums.length || !j.drums.every(d => d.id && d.name && d.lugs && D.parseNote(d.note) != null)) throw new Error('not a drum list from this app');
+  return j;
+}
+async function receiveSync(text) {
+  let j;
+  try { j = await readSyncLink(text); } catch (err) { alert('Could not read the link: ' + err.message); return false; }
+  const when = new Date(j.t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+  const ok = confirm(`Take over ${j.drums.length} drum${j.drums.length > 1 ? 's' : ''} from the ${j.from} (sent ${when})?\n\n` +
+    j.drums.map(d => `· ${drumLabel(d)} · ${d.note}`).join('\n') +
+    '\n\nDrums with the same name are replaced, learned ratios and air terms are combined. Drums only on this device and all readings stay.');
+  if (!ok) return false;
+  mergeDrums(S, j.drums, j.settings);
+  save(); render();
+  if ($('dlg').open) renderDrumList();
+  setStatus(`${j.drums.length} drums taken over from the ${j.from}.`);
+  return true;
+}
+async function checkSyncHash() {
+  if (!location.hash.startsWith('#sync=')) return;
+  const h = location.hash;
+  history.replaceState(null, '', location.pathname + location.search);  // a reload must not ask again
+  await receiveSync(h);
+}
+let syncUrl = '';
+$('btnSync').textContent = `Send to ${other}`;
+$('btnSync').onclick = async () => {
+  $('syncTitle').textContent = `Send drums to the ${other}`;
+  $('syncMsg').textContent = '';
+  $('syncPaste').value = '';
+  $('syncShare').hidden = !navigator.share;
+  $('syncQr').textContent = '';
+  $('syncLinkText').hidden = true;
+  try {
+    syncUrl = await syncLink();
+    if (onLaptop) {
+      // level L: a screen does not get dirty or torn, and the lower level keeps the code coarser
+      const qr = QR.encode(syncUrl, { levels: ['L'] });
+      // as large as the dialog allows: bigger modules scan more easily off a screen
+      $('syncQr').innerHTML = QR.toSvg(qr, Math.max(3, Math.floor(Math.min(440, innerWidth - 80, innerHeight - 260) / (qr.size + 8))));
+      $('syncHint').textContent = `Point the phone camera at the code and open the link. The app opens and asks before taking over the ${S.drums.length} drums, their learned values and the settings.`;
+    } else {
+      $('syncHint').textContent = `Share the link to yourself (mail, chat …) and open it on the laptop in Firefox while run_local.bat is running, or paste it into the laptop's Receive box. It carries the ${S.drums.length} drums, their learned values and the settings.`;
+    }
+  } catch (err) {
+    syncUrl = '';
+    $('syncHint').textContent = `Could not build the link (${err.message}). Use Export and Import under Drums & settings instead.`;
+  }
+  $('dlgSync').showModal();
+};
+$('syncClose').onclick = () => $('dlgSync').close();
+$('syncCopy').onclick = async () => {
+  if (!syncUrl) return;
+  try { await navigator.clipboard.writeText(syncUrl); $('syncMsg').textContent = 'Link copied.'; }
+  catch (e) {  // clipboard refused: show the link selected, to copy by hand
+    const f = $('syncLinkText');
+    f.value = syncUrl; f.hidden = false; f.focus(); f.select();
+    $('syncMsg').textContent = 'Copy the selected link (Ctrl+C).';
+  }
+};
+$('syncShare').onclick = async () => {
+  if (!syncUrl) return;
+  try { await navigator.share({ title: 'Drum Tuner: drums', url: syncUrl }); $('syncMsg').textContent = 'Shared.'; }
+  catch (e) { if (e.name !== 'AbortError') $('syncMsg').textContent = 'Sharing failed: ' + e.message; }
+};
+$('syncTake').onclick = async () => { if (await receiveSync($('syncPaste').value)) $('dlgSync').close(); };
+window.addEventListener('hashchange', checkSyncHash);
+window.drumTunerSync = { syncLink, readSyncLink };  // test hook
+
 // Test hook: feed a recorded or synthetic buffer through the same path as the microphone.
 // target: lug index from 0, or 'center'. feed() plays x through onChunk in real time, as the
 // microphone would (trigger, live view, capture, evaluation); test use only, reload afterwards.
@@ -1289,3 +1390,4 @@ if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWor
 
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', render);
 render();
+checkSyncHash();

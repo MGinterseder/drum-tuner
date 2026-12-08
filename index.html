@@ -120,6 +120,7 @@ details summary { cursor:pointer; color:var(--muted); font-size:14px; }
 <main>
   <header>
     <h1>Drum Tuner</h1>
+    <button id="btnSync" title="Send the drums, learned values and settings to the other device">Send</button>
     <button id="btnManage" title="Drums and settings">Drums &amp; settings</button>
   </header>
 
@@ -266,6 +267,17 @@ details summary { cursor:pointer; color:var(--muted); font-size:14px; }
     <div style="grid-column:1/-1"><label for="sMic">Microphone</label><select id="sMic"></select>
       <div class="muted" id="sMicInfo" style="margin-top:3px"></div></div>
   </div>
+</dialog>
+
+<dialog id="dlgSync">
+  <div class="row" style="margin-bottom:8px"><h2 class="grow" style="margin:0" id="syncTitle">Send drums</h2><button id="syncClose">Close</button></div>
+  <p class="muted" id="syncHint"></p>
+  <div id="syncQr" style="text-align:center; margin:8px 0"></div>
+  <div class="row"><button id="syncShare" class="primary">Share link</button><button id="syncCopy">Copy link</button><span class="muted" id="syncMsg"></span></div>
+  <input type="text" id="syncLinkText" readonly hidden style="width:100%; margin-top:6px" aria-label="Link to copy">
+  <h2 style="margin-top:18px">Receive</h2>
+  <p class="muted">Paste a link sent from the other device. Needed when the link opens in another browser, or in an app added to the iPhone home screen.</p>
+  <div class="row" style="flex-wrap:nowrap"><input type="text" id="syncPaste" class="grow" placeholder="Link with #sync=" aria-label="Link from the other device"><button id="syncTake">Take over</button></div>
 </dialog>
 
 <script type="module" src="app.js"></script>
