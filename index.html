@@ -148,7 +148,7 @@ details summary { cursor:pointer; color:var(--muted); font-size:14px; }
         <select id="resoSel" class="grow"></select>
         <input type="number" id="resoCustom" min="-12" max="12" step="1" style="width:76px" title="Semitones" hidden>
       </div>
-      <label class="row muted" style="gap:6px; margin-top:6px; flex-wrap:nowrap"><input type="checkbox" id="resoMeasured"> relative to the batter as measured (its last center hit), not its target note</label>
+      <label class="row muted" style="gap:6px; margin-top:6px; flex-wrap:nowrap"><input type="checkbox" id="resoMeasured"> relative to the batter as measured (its lugs), not its target note</label>
       <div class="muted" id="resoHint" style="margin-top:4px"></div>
     </div>
     <div class="muted" id="tInfo" style="margin-top:6px"></div>
@@ -196,13 +196,13 @@ details summary { cursor:pointer; color:var(--muted); font-size:14px; }
 
   <section class="card" id="centerCard">
     <h2>Center hit</h2>
-    <div id="centerOut" class="muted">Tap the center of the drawing, then hit the middle of the drum once, with the other head muted. Shows the fundamental, how long it rings and whether it wobbles.</div>
+    <div id="centerOut" class="muted">Tap the center of the drawing, then hit the middle of the drum once, with the other head under the gel pad or your hand. Shows the fundamental, how long it rings and whether it wobbles.</div>
   </section>
 
   <section class="card" id="drumCard">
     <div class="row" style="justify-content:space-between">
       <h2 style="margin:0">Whole drum</h2>
-      <div class="row"><button id="btnDrumHit" class="primary" title="Both heads open: hit the batter in the middle once">Drum hit</button><button id="btnDrumClear" title="Forget this drum hit (the learned coupling stays)">Clear</button></div>
+      <div class="row"><button id="btnDrumHit" class="primary" title="Pad or hand off: hit the batter in the middle once with both heads free">Drum hit</button><button id="btnDrumClear" title="Forget this drum hit (the learned coupling stays)">Clear</button></div>
     </div>
     <div id="drumOut" class="muted" style="margin-top:8px"></div>
   </section>
@@ -212,14 +212,14 @@ details summary { cursor:pointer; color:var(--muted); font-size:14px; }
       <summary>How to use</summary>
       <ol class="muted" style="padding-left:18px">
         <li>Choose the drum and the head. Lug 1 is the top of the drawing; pick a fixed reference on the drum for it (the badge, say) and number clockwise as you look at the head you are tuning.</li>
-        <li>Pretension: all rods finger tight, then equal turns in star order until the wrinkles are gone.</li>
-        <li>Mute the other head (lay the drum on a towel or a cushion). Press <b>New round</b> and lightly tap about 2-3 cm in from each lug in turn, with a stick tip or a finger. The app listens for one lug after the other in star order.</li>
+        <li>Put the drum where you play it (stand or rack). Pretension: all rods finger tight, then equal turns in star order until the wrinkles are gone.</li>
+        <li>Mute the other head with a gel pad near its center, or rest a hand on it. Don't lay the drum on a towel: that seals the shell and raises the pitch of the head you tune. Press <b>New round</b> and lightly tap about 2-3 cm in from each lug in turn, with a stick tip or a finger. The app listens for one lug after the other in star order.</li>
         <li><b>Match lugs:</b> adjust the coloured lugs, biggest first, until they agree with each other: blue is below the others (tighten), orange above (loosen). Select a lug and keep tapping it while you turn; the reading updates with every tap.</li>
         <li>Turning one rod also moves its neighbours a little. When everything is close, start a new round.</li>
-        <li>Hit the center. It says how many cents the head is low or high, and measures this head's ratio of lug pitch to center pitch, which gives the lug goal.</li>
-        <li><b>Shift to pitch</b> (switches on by itself once the lugs match and a goal exists): turn every lug by the same small amount until each reads the lug goal. Hit the center again to confirm. Then do the other head.</li>
-        <li>Ratios from center hits on a matched head are kept per drum and head, so next time the lug goal is known before the first center hit.</li>
-        <li><b>Whole drum:</b> with both heads tuned, take the mute away, press <b>Drum hit</b> and hit the batter once. It shows the drum's note and how many cents to move every lug of each head so the drum lands on the target with the reso at its interval. Re-tune each head muted to its new center target, then hit the drum again to confirm.</li>
+        <li><b>Batter:</b> hit the center once (reso still muted). It measures the head's ratio of lug pitch to center pitch, which gives the lug goal. <b>Shift to pitch</b> (switches on by itself once the lugs match and a goal exists): turn every lug by the same small amount until each reads the lug goal.</li>
+        <li><b>Reso:</b> match its lugs (batter muted). Its lug goal is the batter's lugs at the chosen interval, by lug pitch, so it needs no center hit.</li>
+        <li><b>Whole drum:</b> take the pad or hand off, press <b>Drum hit</b> and hit the batter in the middle once. The drum's note is the target. The card says how many cents to move every lug of each head, and the lug goals follow. Shift both heads, then hit the drum again. Two or three rounds usually do it.</li>
+        <li>Ratios and the drum's air term are kept per drum, and every drum hit checks how well the earlier ones predicted it.</li>
       </ol>
     </details>
   </section>

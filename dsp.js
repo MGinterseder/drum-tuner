@@ -180,6 +180,8 @@ function bandSnrDb(spec, hz, amp, fmin, fmax) {
 export const airTerm = (batterHz, drumHz) => batterHz ** 2 - drumHz ** 2;
 // Muted batter pitch that makes the open drum sound at drumHz, or null when impossible.
 export const mutedBatterFor = (drumHz, A) => (drumHz ** 2 + A > 0 ? Math.sqrt(drumHz ** 2 + A) : null);
+// Open drum pitch the model predicts for a muted batter at batterHz, or null when impossible.
+export const openFromBatter = (batterHz, A) => (batterHz ** 2 - A > 0 ? Math.sqrt(batterHz ** 2 - A) : null);
 
 // ---------------------------------------------------------------- settled pitch (DEC-0006)
 // A struck head starts sharp and glides down while the vibration is loud (tension rises with
