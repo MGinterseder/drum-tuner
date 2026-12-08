@@ -1,7 +1,7 @@
 // The drum kit, built into the app so the phone starts with it (DEC-0013).
 // Written by tools/kit_from_firefox.py from the laptop's saved drums; edit there, not here.
 export const KIT = {
- "version": "2fea9ad26697",
+ "version": "2679ac0e34eb",
  "written": "2026-12-08",
  "drums": [
   {
@@ -33,9 +33,15 @@ export const KIT = {
    "type": "tom",
    "size": 12,
    "lugs": 6,
-   "note": "A2",
+   "note": "B2",
    "resoInterval": 0,
-   "lugRatio": 1.5
+   "lugRatio": 1.5,
+   "ratios": {
+    "batter": [],
+    "reso": []
+   },
+   "coupling": [],
+   "resoPreset": "same"
   },
   {
    "id": "0l8jn4kp",
@@ -45,27 +51,59 @@ export const KIT = {
    "lugs": 8,
    "note": "F2",
    "resoInterval": 0,
-   "lugRatio": 1.5
+   "lugRatio": 1.5,
+   "ratios": {
+    "batter": [],
+    "reso": []
+   },
+   "coupling": []
   },
   {
    "id": "54n6nvuf",
    "name": "Snare 14\"",
    "type": "snare",
    "size": 14,
-   "lugs": 10,
-   "note": "A3",
+   "lugs": 8,
+   "note": "G3",
    "resoInterval": 5,
-   "lugRatio": 1.5
+   "lugRatio": 1.5,
+   "ratios": {
+    "batter": [],
+    "reso": []
+   },
+   "coupling": [],
+   "resoPreset": "custom"
   },
   {
    "id": "4g74xl4j",
    "name": "Bass drum 22\"",
    "type": "kick",
    "size": 22,
-   "lugs": 10,
+   "lugs": 8,
    "note": "G1",
    "resoInterval": 0,
-   "lugRatio": 1.5
+   "lugRatio": 1.5,
+   "ratios": {
+    "batter": [],
+    "reso": []
+   },
+   "coupling": [],
+   "resoPreset": "same"
+  },
+  {
+   "id": "fszmipfh",
+   "name": "Floor tom 16\"",
+   "type": "tom",
+   "size": 16,
+   "lugs": 8,
+   "note": "E2",
+   "resoPreset": "same",
+   "resoInterval": 0,
+   "coupling": [],
+   "ratios": {
+    "batter": [],
+    "reso": []
+   }
   }
  ],
  "settings": {

@@ -1135,7 +1135,9 @@ let editingId = null;
 function renderDrumList() {
   const ul = $('drumList');
   ul.textContent = '';
-  for (const d of S.drums) {
+  // smallest diameter first, then by name; the stored order stays as it is
+  const bySize = [...S.drums].sort((a, b) => (Number(a.size) || 0) - (Number(b.size) || 0) || String(a.name).localeCompare(String(b.name)));
+  for (const d of bySize) {
     const li = document.createElement('li');
     const sp = document.createElement('span');
     sp.textContent = `${drumLabel(d)} · ${d.lugs} lugs · ${d.note} (${D.midiToHz(D.parseNote(d.note)).toFixed(1)} Hz)`;
