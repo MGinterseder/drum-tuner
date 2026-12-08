@@ -86,6 +86,7 @@ details summary { cursor:pointer; color:var(--muted); font-size:14px; }
 .layout { display:flex; flex-direction:column; }
 .col { display:contents; }
 #cardTarget { order:1; } #cardDrum { order:2; } #panel { order:3; } .col > .card { order:4; }
+#centerCard { order:4; } #drumCard { order:5; } #lugCard { order:6; } #helpCard { order:7; }
 @media (min-width:1000px) {
   main { max-width:1080px; }
   .layout { display:grid; grid-template-columns:560px minmax(0,1fr); gap:0 14px; align-items:start; }
@@ -114,6 +115,32 @@ details summary { cursor:pointer; color:var(--muted); font-size:14px; }
   background:var(--card); border:1px solid var(--line); box-shadow:0 6px 20px rgba(0,0,0,.25); font-size:13px; }
 #tip[hidden] { display:none; }
 .verdict { font-size:18px; font-weight:650; margin-bottom:4px; }
+/* Step guide: the recommended order. Every step stays clickable; it only suggests. */
+.guide { margin:0 0 12px; }
+.steps { display:grid; grid-template-columns:repeat(6, minmax(0,1fr)); gap:2px; position:relative; }
+.steps::before { content:""; position:absolute; top:19px; left:8.33%; right:8.33%; height:2px; background:var(--line); }
+.step { position:relative; background:none; border:0; min-height:0; padding:4px 2px; display:flex; flex-direction:column;
+  align-items:center; gap:5px; font-size:12px; line-height:1.2; color:var(--muted); text-align:center; }
+.step .n { width:30px; height:30px; border-radius:50%; display:grid; place-items:center; border:2px solid var(--line);
+  background:var(--bg); font-weight:650; font-size:13px; color:var(--muted); }
+.step.done .n { background:var(--ok); border-color:var(--ok); color:#fff; }
+.step.cur { color:var(--ink); font-weight:650; }
+.step.cur .n { background:var(--accent); border-color:var(--accent); color:var(--accent-ink);
+  box-shadow:0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent); }
+.step.here .l { text-decoration:underline; text-decoration-thickness:2px; text-underline-offset:3px; }
+.step .opt { display:block; font-weight:400; font-size:11px; }
+.nextline { display:flex; align-items:center; gap:10px; margin-top:8px; padding:10px 12px; border-radius:10px;
+  background:var(--card); border:1px solid var(--accent); }
+.nextline .k { font-size:12px; font-weight:650; color:var(--accent); text-transform:uppercase; letter-spacing:.04em; }
+.nextline .grow { font-size:14px; }
+.nextline.alldone { border-color:var(--ok); }
+.nextline.alldone .k { color:var(--ok); }
+.badge { display:inline-grid; place-items:center; min-width:20px; height:20px; padding:0 5px; border-radius:10px; margin-right:6px;
+  background:var(--line); color:var(--ink); font-size:11px; letter-spacing:0; vertical-align:1px; }
+.card.next { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
+.card.next .badge { background:var(--accent); color:var(--accent-ink); }
+.cardhead { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:8px; }
+.cardhead h2 { margin:0; }
 </style>
 </head>
 <body>
@@ -124,10 +151,20 @@ details summary { cursor:pointer; color:var(--muted); font-size:14px; }
     <button id="btnManage" title="Drums and settings">Drums &amp; settings</button>
   </header>
 
+  <section class="guide" aria-label="Recommended order">
+    <nav class="steps" id="steps"></nav>
+    <div class="nextline" id="nextLine">
+      <div class="grow"><div class="k" id="nextK">Next</div><div id="nextText"></div></div>
+      <button id="nextGo" class="primary">Go</button>
+    </div>
+  </section>
+
   <div class="layout">
   <div class="col">
   <section class="card" id="cardTarget">
-    <div class="row">
+    <details id="setupBox" open>
+    <summary><h2 style="display:inline"><span class="badge">1</span>Set up</h2> <span id="setupSum"></span></summary>
+    <div class="row" style="margin-top:8px">
       <select id="drumSel" class="grow" aria-label="Drum"></select>
     </div>
     <div class="row" style="margin-top:10px; justify-content:space-between">
@@ -137,11 +174,9 @@ details summary { cursor:pointer; color:var(--muted); font-size:14px; }
         <button id="tUp" aria-label="Target one semitone higher">+</button>
         <button id="tReset" style="font-size:13px; min-width:0; padding:0 8px" title="Back to the drum's default pitch">default</button>
       </div>
-      <div class="seg" role="tablist">
-        <button id="hBatter" class="on">Batter</button>
-        <button id="hReso">Reso</button>
-      </div>
+      <span class="muted">target note of the whole drum</span>
     </div>
+    <div class="muted" style="margin-top:8px">Drum on its stand · rods finger tight, then even turns until the wrinkles go · other head muted with a gel pad or your hand.</div>
     <div id="resoBox" hidden style="margin-top:10px">
       <div class="row" style="flex-wrap:nowrap">
         <label for="resoSel" class="muted" style="white-space:nowrap">Reso vs batter</label>
@@ -152,15 +187,22 @@ details summary { cursor:pointer; color:var(--muted); font-size:14px; }
       <div class="muted" id="resoHint" style="margin-top:4px"></div>
     </div>
     <div class="muted" id="tInfo" style="margin-top:6px"></div>
+    </details>
   </section>
 
   <section class="card" id="cardDrum">
+    <h2 id="drumTitle">Lugs</h2>
     <div class="row" style="justify-content:space-between">
+      <div class="seg" role="tablist" aria-label="Head">
+        <button id="hBatter" class="on">Batter</button>
+        <button id="hReso">Reso</button>
+      </div>
       <div class="seg" role="tablist" aria-label="Compare lugs to">
         <button id="mMatch" class="on" title="Compare every lug to the median of this head">Match lugs</button>
         <button id="mPitch" title="Compare every lug to the lug goal from the center hit">Shift to pitch</button>
       </div>
     </div>
+    <p class="advice" id="advice" style="margin-top:10px"></p>
     <div class="muted" id="refInfo" style="margin-top:6px"></div>
     <svg id="drum" viewBox="0 0 340 340" aria-label="Drum head, tap a lug to measure it"></svg>
     <div class="status">
@@ -174,53 +216,50 @@ details summary { cursor:pointer; color:var(--muted); font-size:14px; }
       <span class="grow"></span>
       <button id="btnClear">Clear head</button>
     </div>
-  </section>
-
-  <section class="card">
-    <h2>State of this head</h2>
-    <div class="tiles">
+    <div class="tiles" style="margin:12px 0 0">
       <div class="tile"><div class="k">Spread</div><div class="v" id="sSpread">-</div><div class="muted">cents, max - min</div></div>
       <div class="tile"><div class="k" id="sMeanK">Head vs lug goal</div><div class="v" id="sMean">-</div><div class="muted" id="sMeanU">cents</div></div>
       <div class="tile"><div class="k" id="sInK">Matching</div><div class="v" id="sIn">-</div><div class="muted" id="sTol"></div></div>
     </div>
-    <p class="advice" id="advice"></p>
   </section>
 
-  <section class="card">
-    <h2>Lugs</h2>
+  <section class="card" id="centerCard">
+    <div class="cardhead">
+      <h2 id="centerTitle"><span class="badge">3</span>Center hit</h2>
+      <button id="btnCenter" title="Listen for one hit in the middle of the drum, other head muted">Center hit</button>
+    </div>
+    <div id="centerOut" class="muted">Tap the center of the drawing, then hit the middle of the drum once, with the other head under the gel pad or your hand. Shows the fundamental, how long it rings and whether it wobbles.</div>
+  </section>
+
+  <section class="card" id="drumCard">
+    <div class="cardhead">
+      <h2><span class="badge">6</span>Whole drum</h2>
+      <div class="row"><button id="btnDrumHit" title="Pad or hand off: hit the batter in the middle once with both heads free">Drum hit</button><button id="btnDrumClear" title="Forget this drum hit (the learned coupling stays)">Clear</button></div>
+    </div>
+    <div id="drumOut" class="muted"></div>
+  </section>
+
+  <section class="card" id="lugCard">
+    <h2>Lug readings</h2>
     <table>
       <thead><tr><th>Lug</th><th>Hz</th><th>vs median</th><th>to goal</th><th>last change</th><th>Do</th></tr></thead>
       <tbody id="lugRows"></tbody>
     </table>
   </section>
 
-  <section class="card" id="centerCard">
-    <h2>Center hit</h2>
-    <div id="centerOut" class="muted">Tap the center of the drawing, then hit the middle of the drum once, with the other head under the gel pad or your hand. Shows the fundamental, how long it rings and whether it wobbles.</div>
-  </section>
-
-  <section class="card" id="drumCard">
-    <div class="row" style="justify-content:space-between">
-      <h2 style="margin:0">Whole drum</h2>
-      <div class="row"><button id="btnDrumHit" class="primary" title="Pad or hand off: hit the batter in the middle once with both heads free">Drum hit</button><button id="btnDrumClear" title="Forget this drum hit (the learned coupling stays)">Clear</button></div>
-    </div>
-    <div id="drumOut" class="muted" style="margin-top:8px"></div>
-  </section>
-
-  <section class="card">
+  <section class="card" id="helpCard">
     <details>
       <summary>How to use</summary>
+      <p class="muted">The numbered steps at the top are the recommended order. The highlighted one is next; tap any step to go to it. Nothing is locked: every card works in any order.</p>
       <ol class="muted" style="padding-left:18px">
-        <li>Choose the drum and the head. Lug 1 is the top of the drawing; pick a fixed reference on the drum for it (the badge, say) and number clockwise as you look at the head you are tuning.</li>
-        <li>Put the drum where you play it (stand or rack). Pretension: all rods finger tight, then equal turns in star order until the wrinkles are gone.</li>
-        <li>Mute the other head with a gel pad near its center, or rest a hand on it. Don't lay the drum on a towel: that seals the shell and raises the pitch of the head you tune. Press <b>New round</b> and lightly tap about 2-3 cm in from each lug in turn, with a stick tip or a finger. The app listens for one lug after the other in star order.</li>
-        <li><b>Match lugs:</b> adjust the coloured lugs, biggest first, until they agree with each other: blue is below the others (tighten), orange above (loosen). Select a lug and keep tapping it while you turn; the reading updates with every tap.</li>
-        <li>Turning one rod also moves its neighbours a little. When everything is close, start a new round.</li>
-        <li><b>Batter:</b> hit the center once (reso still muted). It measures the head's ratio of lug pitch to center pitch, which gives the lug goal. <b>Shift to pitch</b> (switches on by itself once the lugs match and a goal exists): turn every lug by the same small amount until each reads the lug goal.</li>
-        <li><b>Reso:</b> match its lugs (batter muted). Its lug goal is the batter's lugs at the chosen interval, by lug pitch, so it needs no center hit.</li>
-        <li><b>Whole drum:</b> take the pad or hand off, press <b>Drum hit</b> and hit the batter in the middle once. The drum's note is the target. The card says how many cents to move every lug of each head, and the lug goals follow. Shift both heads, then hit the drum again. Two or three rounds usually do it.</li>
-        <li>Ratios and the drum's air term are kept per drum, and every drum hit checks how well the earlier ones predicted it.</li>
+        <li><b>Set up.</b> Choose the drum and target note. Put the drum where you play it (stand or rack). Pretension: all rods finger tight, then equal turns in star order until the wrinkles are gone. Lug 1 is the top of the drawing; pick a fixed reference on the drum for it (the badge, say) and number clockwise as you look at the head you are tuning. Mute the other head with a gel pad near its center, or rest a hand on it. Don't lay the drum on a towel: that seals the shell and raises the pitch of the head you tune.</li>
+        <li><b>Match batter.</b> Press <b>New round</b> and lightly tap about 2-3 cm in from each lug, with a stick tip or a finger; the app listens for one lug after the other in star order. Adjust the coloured lugs, biggest first: blue is below the others (tighten), orange above (loosen). Select a lug and keep tapping it while you turn. Turning one rod moves its neighbours a little, so start a new round when everything is close.</li>
+        <li><b>Center hit.</b> Hit the batter's center once (reso still muted). It measures the head's ratio of lug pitch to center pitch, which gives the lug goal. Marked "learned" when earlier hits already give one: then it is optional.</li>
+        <li><b>Batter to pitch.</b> <b>Shift to pitch</b> (switches on by itself once the lugs match and a goal exists): turn every lug by the same small amount until each reads the lug goal.</li>
+        <li><b>Reso.</b> Match its lugs (batter muted). Its lug goal is the batter's lugs at the chosen interval, by lug pitch, so it needs no center hit.</li>
+        <li><b>Drum hit.</b> Take the pad or hand off, press <b>Drum hit</b> and hit the batter in the middle once. The card says how many cents to move every lug of each head, and the lug goals follow. Repeat steps 4 to 6; two or three rounds usually do it.</li>
       </ol>
+      <p class="muted">Ratios and the drum's air term are kept per drum, and every drum hit checks how well the earlier ones predicted it.</p>
     </details>
   </section>
   </div>

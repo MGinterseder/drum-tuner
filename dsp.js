@@ -167,6 +167,26 @@ export function findOnset(x) {
   return { index: 0, peak };
 }
 
+// ---------------------------------------------------------------- clipping (DEC-0016)
+// A sample at or above CLIP_LEVEL is taken as clipped. Clipping in the attack is harmless when
+// the windows that are read start after it, so readings move past it (up to maxSettle) and
+// only clipping inside the windows actually read is flagged.
+export const CLIP_LEVEL = 0.99;
+// Time after the onset just past the last clipped sample, s; 0 when nothing clipped.
+export function clipEnd(x, sr, on) {
+  for (let i = x.length - 1; i >= on; i--) if (Math.abs(x[i]) >= CLIP_LEVEL) return (i + 1 - on) / sr;
+  return 0;
+}
+// Whether any sample in [start, start + len) clipped.
+export function clippedIn(x, start, len) {
+  for (let i = Math.max(0, start), e = Math.min(x.length, start + len); i < e; i++) if (Math.abs(x[i]) >= CLIP_LEVEL) return true;
+  return false;
+}
+// Timing with minDelay moved just past the clipping (5 ms margin), never past maxSettle.
+function pastClip(P, clipS) {
+  return clipS + 0.005 <= P.minDelay ? P : { ...P, minDelay: Math.min(P.maxSettle, clipS + 0.005) };
+}
+
 function bandSnrDb(spec, hz, amp, fmin, fmax) {
   const k0 = Math.max(1, Math.floor(fmin / spec.binHz)), k1 = Math.min(spec.mag.length - 1, Math.ceil(fmax / spec.binHz));
   return 20 * Math.log10(amp / (median(spec.mag.subarray(k0, k1 + 1)) + 1e-30));
@@ -360,10 +380,10 @@ function verdict(snrDb, st, what) {
 // The mode is chosen from a window starting minDelay after the onset; its pitch is then read
 // from the settle point on.
 export function analyseLugTap(x, sr, opts = {}) {
-  const P = TIMING.lug;
   const { index: on, peak } = findOnset(x);
   if (peak < 1e-4) return { ok: false, reason: 'silence' };
-  if (x.length - on < (P.minDelay + 0.1) * sr) return { ok: false, reason: 'recording too short' };
+  if (x.length - on < (TIMING.lug.minDelay + 0.1) * sr) return { ok: false, reason: 'recording too short' };
+  const clipS = clipEnd(x, sr, on), P = pastClip(TIMING.lug, clipS);
   const endS = signalEnd(x, sr, on);
   const { start: start0, len: len0 } = coarseWindow(x, sr, on, P, endS);
   const fmin = opts.expectedHz ? Math.max(30, opts.expectedHz / 2.5) : 50;
@@ -387,7 +407,8 @@ export function analyseLugTap(x, sr, opts = {}) {
   const reason = verdict(snrDb, st, 'tap');
   return {
     ok: !reason, reason, ringMs: Math.round(endS * 1000), steady: st.steady,
-    hz: readHz(st, chosen), snrDb, usedRef, clipped: peak >= 0.99, glideCents: st.glideCents, settleMs,
+    hz: readHz(st, chosen), snrDb, usedRef, clipped: clippedIn(x, start0, len0) || clippedIn(x, start, len),
+    clipMs: Math.round(clipS * 1000), glideCents: st.glideCents, settleMs,
     settleModel: st.model, leftCents: st.leftCents,
     peaks: peaks.slice(0, 6).map(p => ({ hz: p.hz, db: 20 * Math.log10(p.amp / peaks[0].amp) })),
     view: makeView(spec, fmin, fmax, peaks, chosen, {
@@ -415,10 +436,10 @@ function toneMag(x, start, len, hz, sr) {
 // a straight exponential decay (beating from uneven tension shows up here), and the
 // strongest overtone in dB relative to the fundamental.
 export function analyseCenterHit(x, sr, opts = {}) {
-  const P = TIMING.center;
   const { index: on, peak } = findOnset(x);
   if (peak < 1e-4) return { ok: false, reason: 'silence' };
-  if (x.length - on < (P.minDelay + 0.15) * sr) return { ok: false, reason: 'recording too short' };
+  if (x.length - on < (TIMING.center.minDelay + 0.15) * sr) return { ok: false, reason: 'recording too short' };
+  const clipS = clipEnd(x, sr, on), P = pastClip(TIMING.center, clipS);
   const endS = signalEnd(x, sr, on);
   const { start: start0, len: len0 } = coarseWindow(x, sr, on, P, endS);
   const fLo = opts.expectedHz ? opts.expectedHz * 0.6 : 35;

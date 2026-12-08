@@ -344,6 +344,107 @@ function adviceText() {
       (st.goal.source === 'batterLugs' ? ', then press Drum hit.' : ', then hit the center to confirm (optional before a drum hit).');
   return `Shift to the lug goal (${st.goal.hz.toFixed(1)} Hz): lug ${w + 1} is ${fmtC(st.devs[w])} cents off, ${action(st.devs[w])}.`;
 }
+// ---------------------------------------------------------------- step guide
+// The recommended order, derived from the readings. It only suggests: every card and control
+// stays usable in any order.
+// One head's progress, read without changing the selected head or its phase.
+function headEval(h) {
+  const s = session(), keep = s.head;
+  s.head = h;
+  try {
+    const L = head().lugs, tol = S.settings.tolCents;
+    const fresh = L.map(r => (r && !r.stale ? r.hz : null)), have = fresh.filter(v => v != null);
+    const all = have.length === L.length && L.length > 0;
+    const med = have.length ? medianOf(have) : null;
+    const dm = have.map(v => D.cents(v, med));
+    const spread = all ? Math.max(...dm) - Math.min(...dm) : null;
+    const goal = lugGoal();
+    const off = goal && have.length ? D.cents(geoMean(have), goal.hz) : null;
+    return { n: L.length, m: have.length, any: L.some(Boolean), all, spread, even: all && spread <= 2 * tol, goal, off,
+      onGoal: all && !!goal && have.every(v => Math.abs(D.cents(v, goal.hz)) <= tol), center: head().center };
+  } finally { s.head = keep; }
+}
+function steps() {
+  const s = session(), tol = S.settings.tolCents;
+  const b = headEval('batter'), r = headEval('reso');
+  const dh = s.drumHit, note = D.midiToHz(s.targetMidi);
+  const dhDev = dh && dh.mute === MUTE ? D.cents(dh.hz, note) : null;
+  const dhFresh = dh && !['batter', 'reso'].some(h => s.heads[h].lugs.some(x => x && x.t > dh.t));
+  const lugTxt = e => (e.m < e.n ? `${e.m} of ${e.n} lugs measured` : `spread ${Math.round(e.spread)} cents`);
+  const offTxt = e => (e.off == null ? '' : `${Math.abs(Math.round(e.off))} cents ${e.off < 0 ? 'low' : 'high'}`);
+  const list = [
+    { label: 'Set up', done: b.any || r.any,
+      todo: 'Pick the drum and target note, put the drum on its stand, pretension, and mute the reso with a pad or hand.' },
+    { label: 'Match batter', done: b.even || b.onGoal,
+      todo: `Batter, Match lugs: press New round and tap next to each lug, then even them out (${lugTxt(b)}).` },
+    { label: 'Center hit', done: !!b.goal, opt: b.goal && b.goal.source === 'history' ? 'learned' : '',
+      todo: 'Batter: hit the middle of the drum once, reso still muted. This sets the lug goal.' },
+    { label: 'Batter to pitch', done: b.onGoal,
+      todo: `Batter, Shift to pitch: turn every lug by the same amount until all are green${b.off != null && b.all ? ` (now ${offTxt(b)})` : ''}.` },
+    { label: 'Reso', done: r.onGoal,
+      todo: `Reso, batter muted: tap each lug and bring them to the reso goal${r.m ? ` (${r.all && r.off != null ? offTxt(r) : lugTxt(r)})` : ''}.` },
+    { label: 'Drum hit', done: dhDev != null && dhFresh && Math.abs(dhDev) <= tol,
+      todo: dhDev != null && dhFresh
+        ? `Drum is ${Math.abs(Math.round(dhDev))} cents ${dhDev < 0 ? 'low' : 'high'}: follow the Whole drum card, then repeat steps 4 to 6.`
+        : 'Take the pad or hand off, press Drum hit and hit the batter in the middle once.' },
+  ];
+  // Loop: once the drum has been hit, steps 4 to 6 repeat until it is on pitch.
+  const cur = list.findIndex(x => !x.done);
+  const here = s.head === 'reso' ? 4 : stats().mode === 'pitch' ? 3 : 1;
+  return { list, cur, here };
+}
+// Go to a step: select its head and comparison, and scroll its card into view. Never listens
+// by itself; the card's own button or the drawing does that.
+function goStep(i) {
+  const s = session();
+  if (i >= 1 && i <= 4) {
+    const h = i === 4 ? 'reso' : 'batter';
+    if (s.head !== h) { s.head = h; if (cap.armed) disarm(); }
+    if (i === 1) { head().phase = 'match'; head().autoSwitched = true; }
+    if (i === 3 && lugGoal()) head().phase = 'pitch';
+    save(); render();
+  }
+  if (i === 0) $('setupBox').open = true;
+  const card = ['cardTarget', 'cardDrum', 'centerCard', 'cardDrum', 'cardDrum', 'drumCard'][i];
+  $(card).scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+let setupFolded = null;
+function renderSteps() {
+  const { list, cur, here } = steps();
+  const nav = $('steps');
+  nav.textContent = '';
+  list.forEach((x, i) => {
+    const btn = document.createElement('button');
+    btn.className = 'step' + (x.done ? ' done' : '') + (i === cur ? ' cur' : '') + (i === here ? ' here' : '');
+    btn.title = (x.done ? 'Done. ' : i === cur ? 'Next. ' : '') + x.todo;
+    btn.innerHTML = `<span class="n">${x.done ? '✓' : i + 1}</span><span class="l">${x.label}${x.opt ? `<span class="opt">${x.opt}</span>` : ''}</span>`;
+    btn.onclick = () => goStep(i);
+    nav.appendChild(btn);
+  });
+  // Set-up card: folds to one line once step 1 is done, once per drum, so the drawing sits
+  // higher on the phone. Opening it again is the user's choice and is kept.
+  const d = drum();
+  $('setupSum').textContent = `${drumLabel(d)} · ${D.midiName(session().targetMidi)}`;
+  if (list[0].done && setupFolded !== d.id) { $('setupBox').open = false; setupFolded = d.id; }
+  if (!list[0].done) { $('setupBox').open = true; setupFolded = null; }
+  const line = $('nextLine');
+  line.classList.toggle('alldone', cur < 0);
+  $('nextK').textContent = cur < 0 ? 'Done' : `Next · step ${cur + 1}`;
+  $('nextText').textContent = cur < 0 ? 'The drum sounds the target note. Tune the next drum, or hit it again to check.' : list[cur].todo;
+  $('nextGo').hidden = cur < 0 || cur === here && cur !== 0;
+  $('nextGo').onclick = () => goStep(cur);
+  // Highlight the card that holds the next step, and make its action the primary button.
+  const nextCard = cur < 0 ? null : ['cardTarget', 'cardDrum', 'centerCard', 'cardDrum', 'cardDrum', 'drumCard'][cur];
+  for (const id of ['cardTarget', 'cardDrum', 'centerCard', 'drumCard']) $(id).classList.toggle('next', id === nextCard);
+  $('btnRound').classList.toggle('primary', nextCard === 'cardDrum' || nextCard == null);
+  $('btnCenter').classList.toggle('primary', nextCard === 'centerCard');
+  $('btnDrumHit').classList.toggle('primary', nextCard === 'drumCard');
+  // Title of the lug card: which head, which comparison, which step.
+  const st = here === 1 ? '2' : here === 3 ? '4' : '5';
+  $('drumTitle').innerHTML = `<span class="badge">${st}</span>${session().head === 'reso' ? 'Reso' : 'Batter'} lugs · ${stats().mode === 'pitch' ? 'shift to pitch' : 'match'}`;
+  $('centerTitle').innerHTML = `<span class="badge">3</span>Center hit · ${session().head}`;
+}
+
 const fmtC = v => {
   if (v == null) return '-';
   const r = Math.round(v);
@@ -425,9 +526,8 @@ function fillResoSelect(sel) {
   }
 }
 function renderResoControls() {
-  const d = drum(), isReso = session().head === 'reso';
-  $('resoBox').hidden = !isReso;
-  if (!isReso) return;
+  const d = drum();
+  $('resoBox').hidden = false;  // a setup choice, shown for either head
   fillResoSelect($('resoSel'));
   const key = resoPreset(d);
   $('resoSel').value = key;
@@ -531,6 +631,7 @@ function render() {
   });
   renderCenter();
   renderDrumHit();
+  renderSteps();
 }
 
 // Whole-drum card: the last drum hit and what to do with each head.
@@ -1180,6 +1281,7 @@ $('resoMeasured').onchange = e => { drum().resoFromMeasured = e.target.checked; 
 $('mMatch').onclick =() => { head().phase = 'match'; head().autoSwitched = true; save(); render(); };
 $('mPitch').onclick = () => { head().phase = 'pitch'; save(); render(); };
 $('btnDrumHit').onclick = () => arm('drum');
+$('btnCenter').onclick = () => arm('center');
 $('btnDrumClear').onclick = () => { delete session().drumHit; save(); render(); };
 
 // ---------------------------------------------------------------- drum manager
