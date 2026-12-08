@@ -480,7 +480,9 @@ export function analyseCenterHit(x, sr, opts = {}) {
   const iTop = env.findIndex(e => e.db === top);
   let iEnd = env.length;
   for (let i = iTop; i < env.length; i++) if (env[i].db < top - 45) { iEnd = i; break; }
-  const seg = env.slice(iTop + 4, iEnd);
+  // The decay is fitted only on windows that start after the clipping: clipping flattens the
+  // envelope and makes the ring look longer than it is.
+  const seg = env.slice(iTop + 4, iEnd).filter(e => e.t >= clipS);
   let decayS = null, wobbleDb = 0, wobbleHz = null;
   if (seg.length >= 10) {
     const n = seg.length, mt = seg.reduce((a, e) => a + e.t, 0) / n, md = seg.reduce((a, e) => a + e.db, 0) / n;
@@ -500,7 +502,8 @@ export function analyseCenterHit(x, sr, opts = {}) {
   const reason = verdict(snrDb, st, 'hit');
   return {
     ok: !reason, reason, ringMs: Math.round(endS * 1000), steady: st.steady,
-    hz: readHz(st, fund), snrDb, decayS, wobbleDb, wobbleHz, overtone, clipped: peak >= 0.99, view,
+    hz: readHz(st, fund), snrDb, decayS, wobbleDb, wobbleHz, overtone, view,
+    clipped: clippedIn(x, start0, len0) || clippedIn(x, start, len), clipMs: Math.round(clipS * 1000),
     glideCents: st.glideCents, settleMs, settleModel: st.model, leftCents: st.leftCents,
   };
 }

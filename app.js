@@ -37,10 +37,10 @@ let S = applyKit(load());
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(STORE));
-    if (s && Array.isArray(s.drums)) return { settings: {}, sessions: {}, ...s, settings: { tolCents: 6, sensitivity: 1, autoAdvance: true, ...(s.settings || {}) } };
+    if (s && Array.isArray(s.drums)) return { settings: {}, sessions: {}, ...s, settings: { tolCents: 6, autoAdvance: true, ...(s.settings || {}) } };
   } catch (e) { /* fall through to a fresh state */ }
   const drums = KIT && KIT.drums.length ? [] : EXAMPLES;
-  return { drums, selectedId: drums.length ? drums[0].id : null, settings: { tolCents: 6, sensitivity: 1, autoAdvance: true }, sessions: {} };
+  return { drums, selectedId: drums.length ? drums[0].id : null, settings: { tolCents: 6, autoAdvance: true }, sessions: {} };
 }
 // The built-in kit (kit.js, DEC-0013) is applied once per kit version: its drums replace the
 // stored drums of the same id (name, size, lugs, note, reso), learned ratios and air terms are
@@ -677,7 +677,7 @@ function renderDrumHit() {
   if (gl) lines.push(gl);
   if (dh.decayS) lines.push(`Rings for about ${dh.decayS.toFixed(1)} s (time to fall 60 dB).`);
   if (dh.wobbleDb != null && dh.wobbleDb >= 2.5) lines.push(`Beating (${dh.wobbleDb.toFixed(1)} dB${dh.wobbleHz ? `, ~${dh.wobbleHz.toFixed(1)} beats/s` : ''}): the two heads may be fighting each other, or a head is uneven.`);
-  if (dh.clipped) lines.push('<span class="err">The hit clipped the microphone: hit softer or move the phone away.</span>');
+  if (dh.clipped) lines.push(`<span class="err">The hit clipped the microphone${dh.clipMs ? ` for ${dh.clipMs} ms` : ''}, into the part that is read: hit softer or move the phone away.</span>`);
   out.innerHTML = lines[0] + lines.slice(1).join('<br>');
   out.className = '';
 }
@@ -721,7 +721,7 @@ function renderCenter() {
       ? `<span class="sharp">Strong overtone</span> at ${c.overtone.hz.toFixed(0)} Hz, ${c.overtone.db.toFixed(0)} dB vs the fundamental.`
       : `Strongest overtone ${c.overtone.hz.toFixed(0)} Hz at ${c.overtone.db.toFixed(0)} dB vs the fundamental.`);
   }
-  if (c.clipped) lines.push('<span class="err">The hit clipped the microphone: hit softer or move the phone away.</span>');
+  if (c.clipped) lines.push(`<span class="err">The hit clipped the microphone${c.clipMs ? ` for ${c.clipMs} ms` : ''}, into the part that is read: hit softer or move the phone away.</span>`);
   out.innerHTML = lines[0] + lines.slice(1).join('<br>');
   out.className = '';
 }
@@ -1090,7 +1090,7 @@ function onChunk(x) {
   meter(peak);
 
   const rms = Math.sqrt(ss / x.length);
-  const thr = Math.max(0.015 / S.settings.sensitivity, 8 * floorRms());
+  const thr = Math.max(trigLevel(), 8 * floorRms());
   if (cap.trigAt == null) { cap.recent.push(rms); if (cap.recent.length > 48) cap.recent.shift(); }
   if (!cap.armed) return;
   if (cap.trigAt == null) {
@@ -1109,6 +1109,25 @@ function onChunk(x) {
   }
   if (cap.total >= cap.trigAt + cap.wantSamples) finishCapture();
 }
+// Peak level a tap must reach to start a recording, linear full scale (set with the Trigger
+// level slider, in dBFS). Older settings carried a sensitivity factor on 0.015 instead.
+const TRIG_DEFAULT_DB = -36;
+function trigDb() {
+  const t = S.settings.trigDb;
+  if (Number.isFinite(t)) return t;
+  const sens = Number(S.settings.sensitivity);
+  return sens > 0 ? Math.round(20 * Math.log10(0.015 / sens)) : TRIG_DEFAULT_DB;
+}
+const trigLevel = () => 10 ** (trigDb() / 20);
+function showTrig() {
+  const db = trigDb();
+  $('sTrig').value = String(db);
+  $('sTrigOut').textContent = `${db} dB`;
+  $('meterThr').style.left = Math.max(0, Math.min(100, (db + 60) / 60 * 100)) + '%';
+}
+$('sTrig').oninput = e => { S.settings.trigDb = Number(e.target.value); delete S.settings.sensitivity; showTrig(); };
+$('sTrig').onchange = () => save();
+showTrig();
 function floorRms() {
   if (cap.recent.length < 5) return 0.002;
   const s = [...cap.recent].sort((a, b) => a - b);
@@ -1200,7 +1219,7 @@ function finishCapture() {
       panelState(`Rejected: ${r.reason}. Still listening, hit again.`, true);
       return;
     }
-    session().drumHit = { hz: r.hz, decayS: r.decayS, wobbleDb: r.wobbleDb, wobbleHz: r.wobbleHz, clipped: r.clipped, t: Date.now(), view: r.view, ...drumPlan(r.hz) };
+    session().drumHit = { hz: r.hz, decayS: r.decayS, wobbleDb: r.wobbleDb, wobbleHz: r.wobbleHz, clipped: r.clipped, clipMs: r.clipMs, t: Date.now(), view: r.view, ...drumPlan(r.hz) };
     save();
     disarm(`Drum: ${D.hzToNote(r.hz).name}, ${r.hz.toFixed(1)} Hz, ${highLow(D.cents(r.hz, note))}.`);
     panelState(`Evaluated the drum hit: ${highLow(D.cents(r.hz, note))}.`);
@@ -1214,7 +1233,7 @@ function finishCapture() {
       panelState(`Rejected: ${r.reason}. Still listening, hit again.`, true);
       return;
     }
-    h.center = { hz: r.hz, decayS: r.decayS, wobbleDb: r.wobbleDb, wobbleHz: r.wobbleHz, overtone: r.overtone, clipped: r.clipped, t: Date.now(), view: r.view,
+    h.center = { hz: r.hz, decayS: r.decayS, wobbleDb: r.wobbleDb, wobbleHz: r.wobbleHz, overtone: r.overtone, clipped: r.clipped, clipMs: r.clipMs, t: Date.now(), view: r.view,
       ...centerRatio(r.hz, r.wobbleDb) };
     save();
     const dev = D.cents(r.hz, tf);
@@ -1308,7 +1327,6 @@ function renderDrumList() {
     ul.appendChild(li);
   }
   $('sTolIn').value = S.settings.tolCents;
-  $('sSens').value = String(S.settings.sensitivity);
 }
 function openForm(d) {
   editingId = d ? d.id : null;
@@ -1389,7 +1407,6 @@ $('drumForm').onsubmit = e => {
   save(); $('drumForm').hidden = true; renderDrumList(); render();
 };
 $('sTolIn').onchange = e => { S.settings.tolCents = Math.max(1, Number(e.target.value) || 6); save(); render(); };
-$('sSens').onchange = e => { S.settings.sensitivity = Number(e.target.value); save(); };
 $('btnExport').onclick = () => {
   const blob = new Blob([JSON.stringify({ drums: S.drums, settings: S.settings }, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
@@ -1428,8 +1445,8 @@ const streamBytes = async (bytes, tf) => new Uint8Array(await new Response(new B
 async function syncLink() {
   const last = (a = []) => a.slice(-KEEP_LEARNED);
   const drums = S.drums.map(d => ({ ...d, ratios: { batter: last(d.ratios?.batter), reso: last(d.ratios?.reso) }, coupling: last(d.coupling) }));
-  const { tolCents, sensitivity, autoAdvance } = S.settings;
-  const json = new TextEncoder().encode(JSON.stringify({ v: 1, from: onLaptop ? 'laptop' : 'phone', t: Date.now(), drums, settings: { tolCents, sensitivity, autoAdvance } }));
+  const { tolCents, autoAdvance } = S.settings;
+  const json = new TextEncoder().encode(JSON.stringify({ v: 1, from: onLaptop ? 'laptop' : 'phone', t: Date.now(), drums, settings: { tolCents, trigDb: trigDb(), autoAdvance } }));
   const code = window.CompressionStream ? 'z' + b64u(await streamBytes(json, new CompressionStream('deflate-raw'))) : 'j' + b64u(json);
   return (onLaptop ? PHONE_URL : LAPTOP_URL) + '#sync=' + code;
 }

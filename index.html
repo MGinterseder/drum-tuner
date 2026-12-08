@@ -60,7 +60,11 @@ select, input[type=text], input[type=number] { min-height:40px; padding:6px 10px
 #drum .listening { animation:pulse 1s ease-in-out infinite; }
 @keyframes pulse { 50% { stroke-opacity:.2; } }
 .status { display:flex; align-items:center; gap:10px; min-height:28px; margin-top:6px; }
-.meter { width:90px; height:8px; border-radius:4px; background:var(--line); overflow:hidden; flex:none; }
+.meter { position:relative; width:90px; height:8px; border-radius:4px; background:var(--line); overflow:hidden; flex:none; }
+.meter .thr { position:absolute; top:0; bottom:0; width:2px; margin-left:-1px; background:var(--ink); }
+.trig { display:flex; align-items:center; gap:8px; margin-top:6px; font-size:13px; }
+.trig input[type=range] { flex:1; min-width:0; margin:0; }
+.trig output { width:5.5em; text-align:right; font-variant-numeric:tabular-nums; }
 .meter div { height:100%; width:0; background:var(--ok); transition:width .05s; }
 .meter.hot div { background:var(--sharp); }
 .tiles { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:8px; margin-bottom:8px; }
@@ -206,9 +210,14 @@ details summary { cursor:pointer; color:var(--muted); font-size:14px; }
     <div class="muted" id="refInfo" style="margin-top:6px"></div>
     <svg id="drum" viewBox="0 0 340 340" aria-label="Drum head, tap a lug to measure it"></svg>
     <div class="status">
-      <div class="meter" id="meter"><div></div></div>
+      <div class="meter" id="meter"><div></div><span class="thr" id="meterThr"></span></div>
       <div id="statusText" class="grow muted">Tap a lug on the drawing, then tap the drum next to that lug.</div>
       <button id="btnStop" hidden>Stop</button>
+    </div>
+    <div class="trig muted" title="A sound must peak above this level to start a recording. Raise it if handling the phone or leaning over sets it off; the black mark on the level meter shows it.">
+      <label for="sTrig" style="margin:0">Trigger level</label>
+      <input type="range" id="sTrig" min="-50" max="-6" step="1">
+      <output id="sTrigOut" for="sTrig"></output>
     </div>
     <div class="row" style="margin-top:8px">
       <button id="btnRound" class="primary">New round</button>
@@ -302,7 +311,6 @@ details summary { cursor:pointer; color:var(--muted); font-size:14px; }
   <h2 style="margin-top:18px">Settings</h2>
   <div class="form2">
     <div><label for="sTolIn">In tune within (cents)</label><input type="number" id="sTolIn" min="1" max="30" step="1"></div>
-    <div><label for="sSens">Tap sensitivity</label><select id="sSens"><option value="0.5">low</option><option value="1">normal</option><option value="2">high</option><option value="4">very high</option></select></div>
     <div style="grid-column:1/-1"><label for="sMic">Microphone</label><select id="sMic"></select>
       <div class="muted" id="sMicInfo" style="margin-top:3px"></div></div>
   </div>
